@@ -1,15 +1,15 @@
 //! Tests with the real Qwen2.5-0.5B model (about 500 MB, downloaded once
 //! into target/test-models). Run with:
-//!     cargo test --release -p noteai-ai --test generate -- --ignored --nocapture
+//!     cargo test --release -p pithpad-ai --test generate -- --ignored --nocapture
 
 use std::path::PathBuf;
 use std::time::Instant;
 
-use noteai_ai::tasks::{self, NoteInput, Task};
-use noteai_ai::{GenOptions, Generator, QWEN25_05B};
+use pithpad_ai::tasks::{self, NoteInput, Task};
+use pithpad_ai::{GenOptions, Generator, QWEN25_05B};
 
 fn generator() -> Generator {
-    noteai_ai::configure_threads(None);
+    pithpad_ai::configure_threads(None);
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-models");
     let files = QWEN25_05B.download(&dir, |_, _| true).expect("download");
     Generator::load(&QWEN25_05B, &files).expect("load")

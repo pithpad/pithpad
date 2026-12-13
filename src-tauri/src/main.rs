@@ -9,7 +9,7 @@ mod writer;
 
 use std::sync::Mutex;
 
-use noteai_core::Store;
+use pithpad_core::Store;
 use tauri::Manager;
 
 /// Shared app state: the one database connection, behind a mutex.
@@ -18,7 +18,7 @@ pub struct AppState {
 }
 
 const WELCOME_BODY: &str = "\
-NoteAI keeps every note in one SQLite file on this computer.
+Pithpad keeps every note in one SQLite file on this computer.
 
 ## Try it
 - Write anything. It saves as you type.
@@ -34,17 +34,18 @@ models. Nothing you write leaves this computer.
 ";
 
 fn main() {
+    settings::move_old_data();
     // Before any thread starts: candle reads this once, so a changed thread
     // count applies at the next start.
     let saved = settings::data_dir().map(|d| settings::read(&d.join("settings.json")));
-    noteai_ai::configure_threads(saved.and_then(|s| s.threads));
+    pithpad_ai::configure_threads(saved.and_then(|s| s.threads));
     tauri::Builder::default()
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let mut store = Store::open(dir.join("notes.db"))?;
             if store.count_notes()? == 0 {
-                store.create_note("Welcome to NoteAI", WELCOME_BODY, &["start".to_string()])?;
+                store.create_note("Welcome to Pithpad", WELCOME_BODY, &["start".to_string()])?;
             }
             app.manage(AppState {
                 store: Mutex::new(store),
@@ -82,5 +83,5 @@ fn main() {
             commands::writer_stop,
         ])
         .run(tauri::generate_context!())
-        .expect("NoteAI failed to start");
+        .expect("Pithpad failed to start");
 }

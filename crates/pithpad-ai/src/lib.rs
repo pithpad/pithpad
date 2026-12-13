@@ -1,4 +1,4 @@
-//! NoteAI's on-device models. Everything runs in-process on the CPU with
+//! Pithpad's on-device models. Everything runs in-process on the CPU with
 //! candle: no Python, no Ollama, no model server.
 //!
 //! Two models:

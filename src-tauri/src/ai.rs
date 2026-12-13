@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 
-use noteai_ai::{Embedder, ModelSpec};
-use noteai_core::{ChunkVector, IndexStatus};
+use pithpad_ai::{Embedder, ModelSpec};
+use pithpad_core::{ChunkVector, IndexStatus};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -71,7 +71,7 @@ impl Ai {
         });
         let worker = Arc::clone(&ai);
         std::thread::Builder::new()
-            .name("noteai-ai".into())
+            .name("pithpad-ai".into())
             .spawn(move || worker.run(&app, &models_dir, &rx))
             .expect("spawn AI worker");
         ai
@@ -158,7 +158,7 @@ impl Ai {
                 }
             };
             let (search, related) = spec.embed_spec().map_or(
-                (noteai_core::MIN_SIMILARITY, noteai_core::MIN_SIMILARITY),
+                (pithpad_core::MIN_SIMILARITY, pithpad_core::MIN_SIMILARITY),
                 |e| (e.min_similarity, e.related_similarity),
             );
             if let Ok(store) = app.state::<AppState>().store.lock() {
@@ -199,7 +199,7 @@ impl Ai {
                 if wakes.contains(&Wake::Reindex) {
                     if let Ok(mut store) = app.state::<AppState>().store.lock() {
                         if let Err(e) = store.clear_index() {
-                            eprintln!("noteai: couldn't clear the index: {e}");
+                            eprintln!("pithpad: couldn't clear the index: {e}");
                         }
                     }
                 }
@@ -286,7 +286,7 @@ impl Ai {
                         .collect(),
                     // Index it as empty rather than retrying the same note forever.
                     Err(e) => {
-                        eprintln!("noteai: couldn't embed note {}: {e}", job.id);
+                        eprintln!("pithpad: couldn't embed note {}: {e}", job.id);
                         Vec::new()
                     }
                 };

@@ -1,10 +1,10 @@
 //! Development tool: runs "ask your notes" (answer + citations) on the
 //! writing models and prints speed.
-//! `cargo run --release -p noteai-ai --example ask [model-id]`
+//! `cargo run --release -p pithpad-ai --example ask [model-id]`
 use std::time::Instant;
 
-use noteai_ai::ask::{self, Source};
-use noteai_ai::{model_by_id, Embedder, Generator, MINILM, QWEN25_05B};
+use pithpad_ai::ask::{self, Source};
+use pithpad_ai::{model_by_id, Embedder, Generator, MINILM, QWEN25_05B};
 
 const SOURCES: &[(&str, &str)] = &[
     ("Offline sync kickoff", "Notes stay in one local SQLite file; sync is optional and must never block typing. … Conflicts: last write wins per note for v1, and both copies are kept on a clash. … Imran benchmarks tokens per second on the old ThinkPad before Friday."),
@@ -17,7 +17,7 @@ const QUESTIONS: &[&str] = &[
     "What is the wifi password?",
 ];
 fn main() {
-    let threads = noteai_ai::configure_threads(None);
+    let threads = pithpad_ai::configure_threads(None);
     let spec = std::env::args()
         .nth(1)
         .and_then(|id| model_by_id(&id))

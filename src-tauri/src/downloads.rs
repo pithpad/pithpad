@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use noteai_ai::{model_by_id, Error as AiError};
+use pithpad_ai::{model_by_id, Error as AiError};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -46,7 +46,7 @@ impl Downloads {
         });
         let worker = Arc::clone(&d);
         std::thread::Builder::new()
-            .name("noteai-downloads".into())
+            .name("pithpad-downloads".into())
             .spawn(move || worker.run(&app, &models_dir))
             .expect("spawn downloads");
         d

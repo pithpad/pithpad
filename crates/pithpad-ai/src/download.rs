@@ -304,7 +304,7 @@ impl ModelSpec {
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(15))
             .timeout_read(Duration::from_secs(60))
-            .user_agent(concat!("noteai/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("pithpad/", env!("CARGO_PKG_VERSION")))
             .build();
         let total = self.approx_bytes;
         let mut done_before = 0u64;
@@ -427,7 +427,7 @@ mod tests {
 
     #[test]
     fn missing_files_and_delete() {
-        let dir = std::env::temp_dir().join(format!("noteai-dl-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pithpad-dl-{}", std::process::id()));
         assert!(MINILM.local_files(&dir).is_none());
         let p = MINILM.files[0].path(&dir);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();

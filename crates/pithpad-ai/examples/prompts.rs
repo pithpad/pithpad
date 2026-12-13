@@ -1,9 +1,9 @@
 //! Development tool: tries prompt variants on the writing model and prints
-//! their answers and speed. `cargo run --release -p noteai-ai --example prompts`
+//! their answers and speed. `cargo run --release -p pithpad-ai --example prompts`
 use std::time::Instant;
 
-use noteai_ai::tasks::{self, NoteInput, Task};
-use noteai_ai::{model_by_id, GenOptions, Generator, QWEN25_05B};
+use pithpad_ai::tasks::{self, NoteInput, Task};
+use pithpad_ai::{model_by_id, GenOptions, Generator, QWEN25_05B};
 
 const NOTES: &[&str] = &[
     "Met with Sara and Imran to scope sync for the desktop app.\nNotes stay in one local SQLite file; sync is optional and must never block typing.\n\n## Decisions\n- Conflicts: last write wins per note for v1, and both copies are kept on a clash.\n- Imran benchmarks tokens per second on the old ThinkPad before Friday.",
@@ -12,7 +12,7 @@ const NOTES: &[&str] = &[
 ];
 
 fn main() {
-    let threads = noteai_ai::configure_threads(None);
+    let threads = pithpad_ai::configure_threads(None);
     let spec = std::env::args()
         .nth(1)
         .and_then(|id| model_by_id(&id))

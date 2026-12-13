@@ -1,9 +1,9 @@
-// NoteAI UI. Talks to the Rust side only through `invoke`.
+// Pithpad UI. Talks to the Rust side only through `invoke`.
 // Outside the app (a plain browser), mock-backend.js provides the same commands.
 "use strict";
 
-const invoke = window.__TAURI__?.core?.invoke ?? window.__NOTEAI_MOCK__.invoke;
-const listen = window.__TAURI__?.event?.listen ?? window.__NOTEAI_MOCK__?.listen ?? (async () => {});
+const invoke = window.__TAURI__?.core?.invoke ?? window.__PITHPAD_MOCK__.invoke;
+const listen = window.__TAURI__?.event?.listen ?? window.__PITHPAD_MOCK__?.listen ?? (async () => {});
 
 const SAVE_DELAY_MS = 600;
 const SEARCH_DELAY_MS = 120;

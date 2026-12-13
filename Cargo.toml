@@ -1,15 +1,15 @@
 [workspace]
 resolver = "2"
-members = ["crates/noteai-core", "crates/noteai-ai", "src-tauri"]
+members = ["crates/pithpad-core", "crates/pithpad-ai", "src-tauri"]
 
 [workspace.package]
 edition = "2021"
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
 
 [workspace.dependencies]
-noteai-core = { path = "crates/noteai-core" }
-noteai-ai = { path = "crates/noteai-ai" }
+pithpad-core = { path = "crates/pithpad-core" }
+pithpad-ai = { path = "crates/pithpad-ai" }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

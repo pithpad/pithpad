@@ -1,7 +1,7 @@
 //! Development tool: measures how an embedding model scores related and
 //! unrelated pairs, to set its cut-offs.
-//! `cargo run --release -p noteai-ai --example similarity [model-id]`
-use noteai_ai::{model_by_id, Embedder, MINILM};
+//! `cargo run --release -p pithpad-ai --example similarity [model-id]`
+use pithpad_ai::{model_by_id, Embedder, MINILM};
 
 fn dot(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()

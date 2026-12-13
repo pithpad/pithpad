@@ -4,12 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use noteai_ai::{model_by_id, ModelSpec, MINILM, QWEN25_05B};
+use pithpad_ai::{model_by_id, ModelSpec, MINILM, QWEN25_05B};
 use serde::{Deserialize, Serialize};
 
 /// Must match `identifier` in tauri.conf.json: Tauri's app data folder is
 /// the platform data folder joined with it.
-const IDENTIFIER: &str = "dev.noteai.app";
+const IDENTIFIER: &str = "dev.pithpad.app";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -67,6 +67,24 @@ pub fn data_dir() -> Option<PathBuf> {
     dirs::data_dir().map(|d| d.join(IDENTIFIER))
 }
 
+/// The app was called NoteAI before 0.2 and kept its notes and models under
+/// `dev.noteai.app`. Moves that folder to the new place once, before anything
+/// opens it, so an upgrade keeps everything. Does nothing if the new folder
+/// already exists.
+pub fn move_old_data() {
+    let Some(base) = dirs::data_dir() else { return };
+    let (old, new) = (base.join("dev.noteai.app"), base.join(IDENTIFIER));
+    if old.is_dir() && !new.exists() {
+        if let Err(e) = std::fs::rename(&old, &new) {
+            eprintln!(
+                "pithpad: couldn't move {} to {}: {e}",
+                old.display(),
+                new.display()
+            );
+        }
+    }
+}
+
 /// Settings, kept in memory and written through to disk on every change.
 pub struct SettingsStore {
     path: PathBuf,
@@ -117,7 +135,7 @@ mod tests {
 
     #[test]
     fn missing_or_partial_files_use_defaults() {
-        let dir = std::env::temp_dir().join(format!("noteai-settings-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("pithpad-settings-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = SettingsStore::open(&dir);
         assert_eq!(store.get(), Settings::default());
@@ -134,11 +152,11 @@ mod tests {
 
         let store = SettingsStore::open(&dir);
         store
-            .update(|s| s.writing_model = noteai_ai::QWEN25_15B.id.into())
+            .update(|s| s.writing_model = pithpad_ai::QWEN25_15B.id.into())
             .unwrap();
         assert_eq!(
             read(&dir.join("settings.json")).writing_spec().id,
-            noteai_ai::QWEN25_15B.id
+            pithpad_ai::QWEN25_15B.id
         );
         let _ = std::fs::remove_dir_all(dir);
     }

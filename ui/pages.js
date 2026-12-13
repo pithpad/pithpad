@@ -298,7 +298,7 @@ function renderSettings() {
   pg.threadsValue.textContent = wanted;
   pg.threadsMax.textContent = o.cpus;
   const notes = [];
-  if (wanted !== o.threads) notes.push(`Applies the next time NoteAI starts (now ${o.threads})`);
+  if (wanted !== o.threads) notes.push(`Applies the next time Pithpad starts (now ${o.threads})`);
   else if (s.threads == null) notes.push(`Automatic: half the CPUs, at most 8`);
   if (s.last_speed) notes.push(`Last measured: ${Math.round(s.last_speed.tokens_per_second)} tokens per second with ${s.last_speed.threads} threads (${s.last_speed.model})`);
   pg.threadsNote.textContent = notes.join(" · ");

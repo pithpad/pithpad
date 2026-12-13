@@ -1,4 +1,4 @@
-use noteai_core::{Error, NoteUpdate, Store, MARK_END, MARK_START};
+use pithpad_core::{Error, NoteUpdate, Store, MARK_END, MARK_START};
 
 fn tags(t: &[&str]) -> Vec<String> {
     t.iter().map(|s| s.to_string()).collect()
@@ -205,7 +205,7 @@ fn preview_is_one_line_without_markdown() {
 
 #[test]
 fn reopening_a_file_keeps_notes_and_schema() {
-    let dir = std::env::temp_dir().join(format!("noteai-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("pithpad-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("notes.db");
     {

@@ -1,12 +1,12 @@
 //! End to end: the real model indexing a real store. Downloads the model once
 //! (see tests/embed.rs), so it is ignored by default:
 //!
-//!     cargo test --release -p noteai-ai -- --ignored
+//!     cargo test --release -p pithpad-ai -- --ignored
 
 use std::path::PathBuf;
 
-use noteai_ai::{Embedder, MINILM};
-use noteai_core::{ChunkVector, MatchKind, SearchMode, Store};
+use pithpad_ai::{Embedder, MINILM};
+use pithpad_core::{ChunkVector, MatchKind, SearchMode, Store};
 
 fn embedder() -> Embedder {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-models");

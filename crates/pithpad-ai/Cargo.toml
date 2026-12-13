@@ -1,6 +1,6 @@
 [package]
-name = "noteai-ai"
-description = "NoteAI on-device models: embeddings and small chat models with candle on the CPU"
+name = "pithpad-ai"
+description = "Pithpad on-device models: embeddings and small chat models with candle on the CPU"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,4 +15,4 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-noteai-core.workspace = true
+pithpad-core.workspace = true

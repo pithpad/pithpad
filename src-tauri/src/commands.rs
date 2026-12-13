@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use noteai_core::{
+use pithpad_core::{
     Note, NoteSummary, NoteUpdate, RelatedNote, SearchHit, SearchMode, Store, TagCount,
 };
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ const RELATED_LIMIT: usize = 5;
 
 fn with_store<T>(
     state: &State<'_, AppState>,
-    f: impl FnOnce(&mut Store) -> noteai_core::Result<T>,
+    f: impl FnOnce(&mut Store) -> pithpad_core::Result<T>,
 ) -> CmdResult<T> {
     let mut store = state
         .store
@@ -197,7 +197,7 @@ pub struct Overview {
     downloads: Vec<DownloadEvent>,
 }
 
-fn rows(models: &[noteai_ai::ModelSpec], dir: &Path) -> Vec<ModelRow> {
+fn rows(models: &[pithpad_ai::ModelSpec], dir: &Path) -> Vec<ModelRow> {
     models
         .iter()
         .map(|m| ModelRow {
@@ -254,14 +254,14 @@ pub fn settings_overview(
     let notes = dir.join("notes.db");
     Ok(Overview {
         settings: settings.get(),
-        writing_models: rows(noteai_ai::WRITING_MODELS, &models),
-        search_models: rows(noteai_ai::SEARCH_MODELS, &models),
+        writing_models: rows(pithpad_ai::WRITING_MODELS, &models),
+        search_models: rows(pithpad_ai::SEARCH_MODELS, &models),
         threads: std::env::var("RAYON_NUM_THREADS")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or_else(noteai_ai::default_threads),
-        cpus: noteai_ai::cpu_count(),
-        default_threads: noteai_ai::default_threads(),
+            .unwrap_or_else(pithpad_ai::default_threads),
+        cpus: pithpad_ai::cpu_count(),
+        default_threads: pithpad_ai::default_threads(),
         memory_available: memory_available(),
         models_dir: models.display().to_string(),
         notes_file: notes.display().to_string(),
@@ -296,7 +296,7 @@ pub fn settings_update(
 ) -> CmdResult<Settings> {
     let models = data_dir(&app)?.join("models");
     let check = |id: &str, search: bool| -> CmdResult<()> {
-        let spec = noteai_ai::model_by_id(id).ok_or_else(|| format!("unknown model {id}"))?;
+        let spec = pithpad_ai::model_by_id(id).ok_or_else(|| format!("unknown model {id}"))?;
         if spec.embed_spec().is_some() != search {
             return Err(format!("{} can't be used for that", spec.name));
         }
@@ -320,7 +320,7 @@ pub fn settings_update(
             s.search_model = v;
         }
         if let Some(v) = patch.threads {
-            s.threads = (v > 0).then_some(v.min(noteai_ai::cpu_count()));
+            s.threads = (v > 0).then_some(v.min(pithpad_ai::cpu_count()));
         }
         if let Some(v) = patch.load_on_first_use {
             s.load_on_first_use = v;
@@ -368,9 +368,9 @@ pub fn delete_models(
     ai: State<'_, Arc<Ai>>,
     downloads: State<'_, Arc<Downloads>>,
 ) -> CmdResult<()> {
-    for m in noteai_ai::WRITING_MODELS
+    for m in pithpad_ai::WRITING_MODELS
         .iter()
-        .chain(noteai_ai::SEARCH_MODELS)
+        .chain(pithpad_ai::SEARCH_MODELS)
     {
         downloads.cancel(&app, m.id);
     }
@@ -378,9 +378,9 @@ pub fn delete_models(
     ai.unload();
     let dir = data_dir(&app)?.join("models");
     let mut failed = Vec::new();
-    for m in noteai_ai::WRITING_MODELS
+    for m in pithpad_ai::WRITING_MODELS
         .iter()
-        .chain(noteai_ai::SEARCH_MODELS)
+        .chain(pithpad_ai::SEARCH_MODELS)
     {
         if let Err(e) = m.delete(&dir) {
             failed.push(format!("{}: {e}", m.name));

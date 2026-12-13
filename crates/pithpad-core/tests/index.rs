@@ -1,7 +1,7 @@
 //! Search-by-meaning storage and ranking, with small hand-made unit vectors
 //! standing in for real embeddings.
 
-use noteai_core::{
+use pithpad_core::{
     embedding_text, ChunkVector, MatchKind, NoteUpdate, SearchMode, Store, MIN_SIMILARITY,
 };
 
@@ -60,7 +60,7 @@ fn seeded() -> Store {
     s
 }
 
-fn titles(hits: &[noteai_core::SearchHit]) -> Vec<&str> {
+fn titles(hits: &[pithpad_core::SearchHit]) -> Vec<&str> {
     hits.iter().map(|h| h.note.title.as_str()).collect()
 }
 
@@ -268,7 +268,7 @@ fn switching_models_reindexes_everything() {
 
 #[test]
 fn vectors_survive_reopening() {
-    let dir = std::env::temp_dir().join(format!("noteai-index-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("pithpad-index-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("notes.db");
     {

@@ -13,7 +13,7 @@ if (!window.__TAURI__) {
   const add = (title, body, tags, ago, pinned = false) =>
     notes.push({ id: nextId++, title, body, tags: [...tags].sort(), pinned, created_at: now - ago, updated_at: now - ago });
 
-  add("Welcome to NoteAI", "NoteAI keeps every note in one SQLite file on this computer.\n\n## Try it\n- Write anything. It saves as you type.\n- Add tags in the bar above, like #ideas or #work.\n- Press Ctrl+K and search: words match as you type.", ["start"], 3 * day);
+  add("Welcome to Pithpad", "Pithpad keeps every note in one SQLite file on this computer.\n\n## Try it\n- Write anything. It saves as you type.\n- Add tags in the bar above, like #ideas or #work.\n- Press Ctrl+K and search: words match as you type.", ["start"], 3 * day);
   add("Offline sync kickoff", "Met with Sara and Imran to scope sync for the desktop app. Notes stay in one local SQLite file; sync is optional and must never block typing.\n\n## Decisions\n- Keep everything on the device.\n- Conflicts: last write wins per note for v1.", ["meeting", "rust"], 120000, true);
   add("candle vs llama.cpp notes", "Qwen 0.5B Q4 gave usable speed on the ThinkPad. SmolLM2-135M was quicker but its summaries were thin.", ["rust"], day + 3600000);
   add("Weekend groceries", "eggs, coffee, oat milk, bread", [], 4 * day);
@@ -161,7 +161,7 @@ if (!window.__TAURI__) {
   const listeners = {};
   const emit = (name, payload) => (listeners[name] || []).forEach((cb) => cb({ payload }));
 
-  window.__NOTEAI_MOCK__ = {
+  window.__PITHPAD_MOCK__ = {
     async invoke(cmd, args = {}) {
       if (!commands[cmd]) throw `unknown command ${cmd}`;
       return clone(commands[cmd](args));

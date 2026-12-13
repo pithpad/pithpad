@@ -1,6 +1,6 @@
 [package]
-name = "noteai-core"
-description = "NoteAI storage and search: SQLite notes, tags and FTS5 keyword search"
+name = "pithpad-core"
+description = "Pithpad storage and search: SQLite notes, tags and FTS5 keyword search"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

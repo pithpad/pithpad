@@ -1,10 +1,10 @@
-//! NoteAI core: local note storage and keyword search.
+//! Pithpad core: local note storage and keyword search.
 //!
 //! Everything lives in one SQLite file. Full-text search uses SQLite's FTS5,
 //! kept in sync with the `notes` table by triggers. Later milestones add
 //! embeddings (semantic search) and the on-device LLM on top of this crate.
 //! This crate stores and ranks vectors but never computes them: the app
-//! passes in vectors from `noteai-ai`, which keeps these tests fast.
+//! passes in vectors from `pithpad-ai`, which keeps these tests fast.
 
 mod error;
 mod index;

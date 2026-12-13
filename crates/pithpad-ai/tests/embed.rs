@@ -1,12 +1,12 @@
 //! Real-model tests. They download all-MiniLM-L6-v2 (~90 MB) once into
 //! `target/test-models`, so they are ignored by default:
 //!
-//!     cargo test -p noteai-ai -- --ignored
+//!     cargo test -p pithpad-ai -- --ignored
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use noteai_ai::{Embedder, MINILM};
+use pithpad_ai::{Embedder, MINILM};
 
 fn embedder() -> &'static Embedder {
     static E: OnceLock<Embedder> = OnceLock::new();
@@ -104,14 +104,14 @@ fn one_relevant_sentence_is_found_in_a_longer_note() {
 #[test]
 #[ignore]
 fn answers_cite_the_sentence_they_came_from() {
-    use noteai_ai::ask::cite;
+    use pithpad_ai::ask::cite;
     let e = embedder();
     let sources = [
         "Notes stay in one local SQLite file. … Conflicts: last write wins per note for v1, and both copies are kept on a clash.",
         "Tried both on the ThinkPad T480. candle builds into the binary, llama.cpp needs a sidecar.",
     ];
     let answer = "We decided that last write wins per note for v1. We chose candle because it builds into the binary. The moon is made of cheese.";
-    let spec = noteai_ai::MINILM.embed_spec().unwrap();
+    let spec = pithpad_ai::MINILM.embed_spec().unwrap();
     let c = cite(e, &spec, answer, &sources).unwrap();
     let got: Vec<(&str, usize, &str)> = c
         .iter()

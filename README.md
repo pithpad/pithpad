@@ -1,4 +1,6 @@
-# NoteAI
+<img src="assets/logo-icon.svg" width="96" alt="Pithpad logo: a lowercase p whose bowl holds a yellow core">
+
+# Pithpad
 
 Private notes with on-device AI. A Rust + Tauri desktop app: notes live in one
 SQLite file on your computer, and later milestones add small AI models that run
@@ -16,8 +18,8 @@ on the CPU inside the app (no Ollama, no server, no account).
 ## Layout
 
 ```
-crates/noteai-core/   storage, keyword + meaning search, ranking (no UI, no model)
-crates/noteai-ai/     on-device models with candle: MiniLM embeddings, Qwen2.5 writing
+crates/pithpad-core/   storage, keyword + meaning search, ranking (no UI, no model)
+crates/pithpad-ai/     on-device models with candle: MiniLM embeddings, Qwen2.5 writing
 src-tauri/            the desktop app: window, commands the UI calls
 ui/                   plain HTML/CSS/JS front end, no build step
 ```
@@ -35,17 +37,19 @@ sudo apt install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
 Then:
 
 ```sh
-cargo run -p noteai                              # start the app
+cargo run -p pithpad                              # start the app
 cargo test --workspace                           # fast tests, no model needed
-cargo test --release -p noteai-ai -- --ignored   # real-model tests (downloads ~590 MB once)
+cargo test --release -p pithpad-ai -- --ignored   # real-model tests (downloads ~590 MB once)
 ```
 
-Notes are stored in `~/.local/share/dev.noteai.app/notes.db` on Linux.
+Notes are stored in `~/.local/share/dev.pithpad.app/notes.db` on Linux. (The
+app was called NoteAI up to 0.1; on first start, 0.2 moves the old
+`dev.noteai.app` folder there.)
 
 ## Search by meaning
 
 On first start the app downloads `sentence-transformers/all-MiniLM-L6-v2`
-(about 90 MB, pinned to one commit) into `~/.local/share/dev.noteai.app/models/`.
+(about 90 MB, pinned to one commit) into `~/.local/share/dev.pithpad.app/models/`.
 After that it works offline. The model runs inside the app with
 [candle](https://github.com/huggingface/candle), on the CPU.
 
@@ -75,7 +79,7 @@ title, or suggests tags.
 
 ## Ask your notes
 
-Ask a question in plain words. NoteAI finds the four closest notes (keyword
+Ask a question in plain words. Pithpad finds the four closest notes (keyword
 and meaning search together), hands their best-matching sentences to the
 writing model, and streams its answer. When the notes don't hold the answer
 it says "Your notes don't say."
@@ -109,7 +113,7 @@ the size of the models folder and the notes file, **Re-index notes**, and
 `settings.json` next to `notes.db`.
 
 Each search model needs its own cut-offs, measured with
-`cargo run --release -p noteai-ai --example similarity <model-id>`:
+`cargo run --release -p pithpad-ai --example similarity <model-id>`:
 MiniLM spreads scores widely (unrelated near 0, related 0.3 to 0.6), while e5
 packs everything into 0.7 to 0.9. With e5, "close in meaning" therefore only
 shows notes that are clearly related.
@@ -140,7 +144,7 @@ page shows the speed last measured on your machine.
   fast and slow cores, using all of them made generation 4x slower. Set
   `RAYON_NUM_THREADS` to override.
 - Debug builds keep candle's debug checks and run the writing model about 2-3x
-  slower; use `cargo run --release -p noteai` to judge speed.
+  slower; use `cargo run --release -p pithpad` to judge speed.
 
 To look at the UI without building the app, open `ui/index.html` in a browser:
 it falls back to an in-memory stand-in for the Rust side (`ui/mock-backend.js`),
@@ -153,8 +157,8 @@ cargo install tauri-cli --version "^2" --locked
 cargo tauri build
 ```
 
-This writes `target/release/bundle/deb/NoteAI_0.1.0_amd64.deb` and
-`target/release/bundle/appimage/NoteAI_0.1.0_amd64.AppImage`. Models are not
+This writes `target/release/bundle/deb/Pithpad_0.2.0_amd64.deb` and
+`target/release/bundle/appimage/Pithpad_0.2.0_amd64.AppImage`. Models are not
 inside the installer; the app downloads the ones you pick.
 
 ## Shortcuts

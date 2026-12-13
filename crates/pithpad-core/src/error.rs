@@ -6,7 +6,7 @@ pub enum Error {
     NotFound(i64),
     #[error("database error: {0}")]
     Db(#[from] rusqlite::Error),
-    #[error("database was created by a newer NoteAI (schema {found}, this build knows {known})")]
+    #[error("database was created by a newer Pithpad (schema {found}, this build knows {known})")]
     SchemaTooNew { found: i64, known: i64 },
 }
 

@@ -1,6 +1,6 @@
 [package]
-name = "noteai"
-description = "NoteAI: private notes with on-device AI"
+name = "pithpad"
+description = "Pithpad: private notes with on-device AI"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,8 +9,8 @@ license.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-noteai-core.workspace = true
-noteai-ai.workspace = true
+pithpad-core.workspace = true
+pithpad-ai.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }

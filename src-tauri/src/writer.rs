@@ -12,10 +12,10 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use noteai_ai::ask::{self, Source};
-use noteai_ai::tasks::{self, NoteInput, Task};
-use noteai_ai::{Generator, ModelSpec};
-use noteai_core::AskSource;
+use pithpad_ai::ask::{self, Source};
+use pithpad_ai::tasks::{self, NoteInput, Task};
+use pithpad_ai::{Generator, ModelSpec};
+use pithpad_core::AskSource;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -170,7 +170,7 @@ impl Writer {
         writer.set_status(&app, resting_status(&app, &models_dir, None));
         let worker = Arc::clone(&writer);
         std::thread::Builder::new()
-            .name("noteai-writer".into())
+            .name("pithpad-writer".into())
             .spawn(move || worker.run(&app, &models_dir, &rx))
             .expect("spawn writer");
         writer
@@ -303,7 +303,7 @@ impl Writer {
                 threads: std::env::var("RAYON_NUM_THREADS")
                     .ok()
                     .and_then(|v| v.parse().ok())
-                    .unwrap_or_else(noteai_ai::default_threads),
+                    .unwrap_or_else(pithpad_ai::default_threads),
             };
             let _ = app
                 .state::<SettingsStore>()

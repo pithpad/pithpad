@@ -2359,42 +2359,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "noteai"
-version = "0.1.0"
-dependencies = [
- "dirs",
- "noteai-ai",
- "noteai-core",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
-]
-
-[[package]]
-name = "noteai-ai"
-version = "0.1.0"
-dependencies = [
- "candle-core",
- "candle-nn",
- "candle-transformers",
- "noteai-core",
- "serde_json",
- "thiserror 2.0.21",
- "tokenizers 0.22.2",
- "ureq",
-]
-
-[[package]]
-name = "noteai-core"
-version = "0.1.0"
-dependencies = [
- "rusqlite",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "num-complex"
 version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2810,6 +2774,42 @@ name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+
+[[package]]
+name = "pithpad"
+version = "0.2.0"
+dependencies = [
+ "dirs",
+ "pithpad-ai",
+ "pithpad-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+]
+
+[[package]]
+name = "pithpad-ai"
+version = "0.2.0"
+dependencies = [
+ "candle-core",
+ "candle-nn",
+ "candle-transformers",
+ "pithpad-core",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokenizers 0.22.2",
+ "ureq",
+]
+
+[[package]]
+name = "pithpad-core"
+version = "0.2.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "pkg-config"
