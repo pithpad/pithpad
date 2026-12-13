@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/noteai-core", "crates/noteai-ai", "src-tauri"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+
+[workspace.dependencies]
+noteai-core = { path = "crates/noteai-core" }
+noteai-ai = { path = "crates/noteai-ai" }
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+# Model maths is unusably slow without optimisation, so dependencies are
+# always built optimised; our own crates stay quick to compile in dev.
+[profile.dev.package."*"]
+opt-level = 3

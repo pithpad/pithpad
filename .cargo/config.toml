@@ -1,0 +1,5 @@
+# candle's quantized kernels pick AVX2/FMA code at compile time. Without
+# this, x86-64 builds fall back to scalar code and the writing model reads
+# prompts about 3x slower. x86-64-v3 = Haswell (2013) and newer.
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-C", "target-cpu=x86-64-v3"]

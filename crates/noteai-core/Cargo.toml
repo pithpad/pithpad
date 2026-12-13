@@ -1,0 +1,11 @@
+[package]
+name = "noteai-core"
+description = "NoteAI storage and search: SQLite notes, tags and FTS5 keyword search"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rusqlite.workspace = true
+serde.workspace = true
+thiserror.workspace = true

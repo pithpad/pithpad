@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NoteAI</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 2.5h10l4 4v15H5z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 13.5h8" stroke="var(--hl)" stroke-width="3.2" stroke-linecap="round"/><path d="M8 17.5h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <span>NoteAI</span>
+    </div>
+    <label class="search">
+      <span class="sr">Search notes</span>
+      <span class="field">
+        <input id="search" type="search" placeholder="Search notes" autocomplete="off" spellcheck="false">
+        <kbd>Ctrl K</kbd>
+      </span>
+    </label>
+    <div class="vault">
+      <span>Personal vault</span>
+      <span class="meta" id="vault-meta">on this computer only</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="side" aria-label="Navigation">
+      <button class="btn" id="new-note" type="button">New note</button>
+      <nav aria-label="Filters">
+        <button class="nav" id="all-notes" type="button" aria-current="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
+          All notes <span class="count num" id="all-count"></span>
+        </button>
+      </nav>
+      <span class="meta group">Tags</span>
+      <div id="tag-list" class="tag-list"></div>
+      <div class="side-foot">
+        <div class="ai-status" id="ai-status" aria-live="polite">
+          <span class="ai-line"><span class="dot" id="ai-dot"></span><span id="ai-text">Starting search model…</span></span>
+          <span class="bar" id="ai-bar" hidden><span id="ai-bar-fill"></span></span>
+          <span class="meta" id="ai-detail"></span>
+          <button class="btn small" id="ai-retry" type="button" hidden>Retry</button>
+        </div>
+        <span class="meta" id="db-path" title=""></span>
+      </div>
+    </aside>
+
+    <section class="list" aria-label="Notes">
+      <div class="list-head">
+        <h2 id="list-title">All notes</h2>
+        <span class="meta" id="list-meta"></span>
+      </div>
+      <div class="modes" id="modes" role="group" aria-label="Match by" hidden>
+        <button type="button" data-mode="hybrid" aria-pressed="true">Words and meaning</button>
+        <button type="button" data-mode="meaning" aria-pressed="false">Meaning</button>
+        <button type="button" data-mode="words" aria-pressed="false">Exact words</button>
+      </div>
+      <ul id="note-list" role="list"></ul>
+      <p id="list-empty" class="empty" hidden></p>
+    </section>
+
+    <main class="editor" id="editor" hidden>
+      <div class="editor-col">
+      <div class="editor-bar">
+        <span class="meta" id="save-state">Saved</span>
+        <span class="actions">
+          <button class="btn small" id="pin" type="button" aria-pressed="false">Pin</button>
+          <button class="btn small danger" id="delete" type="button">Delete</button>
+        </span>
+      </div>
+      <label class="sr" for="title">Title</label>
+      <input id="title" class="title" placeholder="Untitled" autocomplete="off">
+      <label class="tags">
+        <span class="sr">Tags</span>
+        <input id="tags" placeholder="Add tags, like #ideas #work" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="sr" for="body">Note</label>
+      <textarea id="body" placeholder="Start writing…"></textarea>
+      <div class="editor-foot meta"><span id="word-count" class="num"></span><span id="edited"></span></div>
+      </div>
+      <aside class="rail" aria-labelledby="related-title">
+        <section class="panel">
+          <div class="panel-head">
+            <h2 id="related-title">Close in meaning</h2>
+            <span class="meta">similarity</span>
+          </div>
+          <ul id="related" role="list"></ul>
+          <p class="meta" id="related-empty"></p>
+        </section>
+      </aside>
+    </main>
+    <div class="editor placeholder" id="no-note">
+      <p>Pick a note, or press <kbd>Ctrl N</kbd> for a new one.</p>
+    </div>
+  </div>
+
+  <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
+
+  <script src="mock-backend.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

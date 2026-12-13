@@ -1,0 +1,103 @@
+// Preview-only stand-in for the Rust commands, used when ui/index.html is
+// opened in a normal browser (no Tauri). The real app never loads this:
+// window.__TAURI__ exists there and app.js uses it instead.
+// Notes live in memory and vanish on reload. Search is a plain word match,
+// not FTS5; it exists so the UI can be looked at and clicked through.
+"use strict";
+
+if (!window.__TAURI__) {
+  const day = 86400000;
+  const now = Date.now();
+  let nextId = 1;
+  const notes = [];
+  const add = (title, body, tags, ago, pinned = false) =>
+    notes.push({ id: nextId++, title, body, tags: [...tags].sort(), pinned, created_at: now - ago, updated_at: now - ago });
+
+  add("Welcome to NoteAI", "NoteAI keeps every note in one SQLite file on this computer.\n\n## Try it\n- Write anything. It saves as you type.\n- Add tags in the bar above, like #ideas or #work.\n- Press Ctrl+K and search: words match as you type.", ["start"], 3 * day);
+  add("Offline sync kickoff", "Met with Sara and Imran to scope sync for the desktop app. Notes stay in one local SQLite file; sync is optional and must never block typing.\n\n## Decisions\n- Keep everything on the device.\n- Conflicts: last write wins per note for v1.", ["meeting", "rust"], 120000, true);
+  add("candle vs llama.cpp notes", "Qwen 0.5B Q4 gave usable speed on the ThinkPad. SmolLM2-135M was quicker but its summaries were thin.", ["rust"], day + 3600000);
+  add("Weekend groceries", "eggs, coffee, oat milk, bread", [], 4 * day);
+
+  const S = "\u0002", E = "\u0003";
+  const norm = (t) => t.trim().replace(/^#+/, "").toLowerCase().replace(/[^\p{L}\p{N}_\-/]/gu, "").slice(0, 40);
+  const normAll = (ts) => [...new Set((ts || []).map(norm).filter(Boolean))].sort();
+  const find = (id) => {
+    const n = notes.find((x) => x.id === id);
+    if (!n) throw `note ${id} not found`;
+    return n;
+  };
+  const preview = (body) => {
+    const flat = body.split("\n").map((l) => l.trim().replace(/^[#\-*> ]+/, "")).filter(Boolean).join(" ");
+    return flat.length > 140 ? flat.slice(0, 140) + "…" : flat;
+  };
+  const summary = (n) => ({ id: n.id, title: n.title, preview: preview(n.body), tags: n.tags, pinned: n.pinned, updated_at: n.updated_at });
+  const order = (a, b) => (b.pinned - a.pinned) || (b.updated_at - a.updated_at) || (b.id - a.id);
+  const markIn = (text, terms) =>
+    terms.reduce((s, t) => s.replace(new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\w*)`, "gi"), `${S}$1${E}`), text);
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+
+  const commands = {
+    list_notes: ({ tag }) => notes.filter((n) => !tag || n.tags.includes(norm(tag))).sort(order).map(summary),
+    get_note: ({ id }) => find(id),
+    create_note: ({ tags }) => {
+      add("", "", normAll(tags), 0);
+      return notes[notes.length - 1];
+    },
+    update_note: ({ id, update }) => {
+      const n = find(id);
+      const next = {
+        title: update.title ?? n.title,
+        body: update.body ?? n.body,
+        pinned: update.pinned ?? n.pinned,
+        tags: update.tags ? normAll(update.tags) : n.tags,
+      };
+      const edited = next.title !== n.title || next.body !== n.body || next.tags.join() !== n.tags.join();
+      Object.assign(n, next);
+      if (edited) n.updated_at = Math.max(Date.now(), n.updated_at + 1);
+      return n;
+    },
+    delete_note: ({ id }) => {
+      find(id);
+      notes.splice(notes.findIndex((n) => n.id === id), 1);
+      return null;
+    },
+    search_notes: ({ query, tag }) => {
+      const terms = query.toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+      if (!terms.length) return [];
+      const hay = (n) => (n.title + " " + n.body).toLowerCase();
+      return notes
+        .filter((n) => (!tag || n.tags.includes(norm(tag))) && terms.every((t) => hay(n).includes(t)))
+        .map((n) => ({
+          note: summary(n),
+          title_marked: markIn(n.title, terms),
+          snippet: markIn(preview(n.body), terms),
+          score: terms.reduce((s, t) => s + (n.title.toLowerCase().includes(t) ? 5 : 1), 0),
+          matched_by: "words",
+          similarity: null,
+        }))
+        .sort((a, b) => b.score - a.score);
+    },
+    list_tags: () => {
+      const counts = {};
+      notes.forEach((n) => n.tags.forEach((t) => { counts[t] = (counts[t] || 0) + 1; }));
+      return Object.entries(counts).map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+    },
+    data_location: () => "browser preview (nothing is saved)",
+    // No model in the browser: "related" is shared tags, scored made-up.
+    related_notes: ({ id }) => {
+      const me = find(id);
+      return notes
+        .filter((n) => n.id !== id && n.tags.some((t) => me.tags.includes(t)))
+        .map((n, i) => ({ note: summary(n), similarity: 0.62 - i * 0.07 }));
+    },
+    ai_status: () => ({ state: "ready", indexed: notes.length, total: notes.length }),
+    ai_retry: () => null,
+  };
+
+  window.__NOTEAI_MOCK__ = {
+    async invoke(cmd, args = {}) {
+      if (!commands[cmd]) throw `unknown command ${cmd}`;
+      return clone(commands[cmd](args));
+    },
+  };
+}
