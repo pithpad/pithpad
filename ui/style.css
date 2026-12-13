@@ -108,8 +108,11 @@ mark { background: var(--hl-bg); color: var(--hl-ink); border-radius: 3px; paddi
 .empty { margin: 8px 24px; color: var(--muted); }
 
 /* Editor: the note, and a rail of related notes on wide windows */
-.editor { min-width: 0; min-height: 0; display: flex; gap: 32px; padding: 24px 32px 16px 48px; }
-.editor-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.editor { min-width: 0; min-height: 0; display: flex; justify-content: center; gap: 40px; padding: 24px 32px 16px 48px; }
+/* The note is one reading column: the bar, title, toolbar, text and footer
+   share its edges. On wide windows the column and the AI panels sit side
+   by side, centred, instead of the panels drifting to the far edge. */
+.editor-col { flex: 1; min-width: 0; min-height: 0; max-width: 760px; display: flex; flex-direction: column; }
 .rail { flex: 0 0 300px; min-height: 0; overflow-y: auto; }
 .panel { background: var(--surface); border-radius: 20px; padding: 18px 20px 8px; }
 .panel-head { display: flex; align-items: baseline; gap: 8px; padding-bottom: 6px; }
@@ -163,7 +166,7 @@ textarea {
 /* Note editor: Markdown shown as formatted text */
 .md-toolbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 16px; padding: 4px;
-  background: var(--surface); border-radius: 12px; align-self: flex-start; max-width: 760px;
+  background: var(--surface); border-radius: 12px;
 }
 .md-toolbar select {
   -webkit-appearance: none; appearance: none; height: 32px; border: 0; border-radius: 8px; color: var(--text); cursor: pointer;
@@ -344,7 +347,8 @@ textarea {
 
 /* Narrower windows: the related notes become a strip under the note. */
 @media (max-width: 1360px) {
-  .editor { flex-direction: column; gap: 12px; padding-right: 48px; }
+  .editor { flex-direction: column; justify-content: flex-start; gap: 12px; padding-right: 48px; }
+  .editor-col, .rail { width: 100%; max-width: 760px; }
   /* The note scrolls inside its own area so the AI panel below stays in
      view; when the window is too short for both (small or zoomed), the
      note keeps a usable height and the whole column scrolls instead. */
