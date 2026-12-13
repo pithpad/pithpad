@@ -1,0 +1,63 @@
+# Every push to main becomes a release: the version goes up by one patch
+# (0.3.2 -> 0.3.3), is committed and tagged, and release.yml builds and
+# publishes the installers.
+#
+# - Pushes that only change docs, Markdown or images don't release.
+# - "[skip release]" in the commit message skips it.
+# - For a bigger step, set the version in Cargo.toml yourself (say 0.4.0);
+#   the next release uses it instead of adding one.
+#
+# The version commit is pushed with the workflow's token, which doesn't
+# start workflows, so it can't trigger itself.
+name: Auto release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "assets/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One at a time, in order; a queued run picks up the version the last one set.
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
+    runs-on: ubuntu-22.04
+    outputs:
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Next version
+        id: bump
+        run: python3 .github/scripts/bump_version.py | tee -a "$GITHUB_OUTPUT"
+
+      - name: Commit, tag and push
+        env:
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Release $TAG [skip release]" || echo "version files already say $TAG"
+          git tag -a "$TAG" -m "Pithpad ${TAG#v}"
+          git push origin HEAD:main "$TAG"
+
+  release:
+    needs: version
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.version.outputs.tag }}
+    permissions:
+      contents: write

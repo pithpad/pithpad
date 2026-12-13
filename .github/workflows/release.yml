@@ -10,12 +10,20 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Called by auto-release.yml after it tags a new version (a tag pushed
+  # from a workflow doesn't start other workflows by itself).
+  workflow_call:
+    inputs:
+      tag:
+        description: The tag to build and publish, such as v0.3.3
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -23,9 +31,11 @@ jobs:
     # The oldest supported runner, so the AppImage runs on older systems too.
     runs-on: ubuntu-22.04
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Tag matches the app version
         run: |

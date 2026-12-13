@@ -246,25 +246,34 @@ inside the installer; the app downloads the ones you pick.
 
 ## Releasing
 
-Releases are built by GitHub Actions (`.github/workflows/release.yml`):
+Every push to `main` is released automatically
+(`.github/workflows/auto-release.yml`):
 
-1. Set the new version in the workspace `Cargo.toml` and in
-   `src-tauri/tauri.conf.json` (the workflow stops if they differ from the
-   tag).
-2. Optionally write `docs/release-notes/vX.Y.Z.md`. Without it, the notes are
-   generated from the commits since the last release.
-3. Commit, then tag and push:
+1. `.github/scripts/bump_version.py` takes the newest `v*` tag, raises its
+   patch number by one (0.3.2 → 0.3.3) and writes it into `Cargo.toml`,
+   `src-tauri/tauri.conf.json`, `Cargo.lock` and the installer names in the
+   README and this file.
+2. The workflow commits that as "Release vX.Y.Z", tags it and pushes both.
+3. `release.yml` runs the tests, builds the `.deb` and AppImage on Ubuntu
+   22.04 (so the AppImage also runs on older systems), and publishes a
+   release with both files and `SHA256SUMS`.
 
-   ```sh
-   git tag -a vX.Y.Z -m "Pithpad X.Y.Z"
-   git push origin main vX.Y.Z
-   ```
+Pull before you push again: the version commit lands on `main` after yours.
 
-The workflow runs the tests, builds the `.deb` and AppImage on Ubuntu 22.04
-(so the AppImage also runs on older systems), and publishes a release with
-both files and `SHA256SUMS`. A tag with a suffix, such as `v1.0.0-rc.1`, is
-published as a pre-release. Re-running the workflow for a tag replaces the
-files and keeps the notes.
+- **Skip a release:** put `[skip release]` in the commit message. Pushes
+  that only change Markdown, `docs/` or `assets/` never release.
+- **Minor or major version:** set it in `Cargo.toml` yourself (for example
+  `0.4.0`); the next release uses it as is instead of adding one.
+- **Release notes:** write `docs/release-notes/vX.Y.Z.md` before pushing to
+  use your own text; otherwise GitHub lists the commits since the last
+  release.
+- **By hand:** pushing a tag (`git tag -a vX.Y.Z -m "Pithpad X.Y.Z" && git
+  push origin vX.Y.Z`) still builds and publishes that tag; set the same
+  version in `Cargo.toml` and `tauri.conf.json` first. A tag with a suffix,
+  such as `v1.0.0-rc.1`, is published as a pre-release.
+- **Run it again:** Actions → Auto release → Run workflow releases the
+  current `main` as the next version. Re-running `release.yml` for an
+  existing tag replaces its files and keeps the notes.
 
 `.github/workflows/ci.yml` checks every push to `main` and every pull
 request: formatting, clippy with warnings as errors, the tests, and that
