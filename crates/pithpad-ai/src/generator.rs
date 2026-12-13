@@ -7,7 +7,8 @@ use std::path::Path;
 use candle_core::quantized::gguf_file;
 use candle_core::{Device, Tensor};
 use candle_transformers::generation::{LogitsProcessor, Sampling};
-use candle_transformers::models::quantized_qwen2::ModelWeights;
+
+use crate::qwen2::ModelWeights;
 
 use crate::download::{ModelKind, ModelSpec};
 use tokenizers::Tokenizer;
@@ -141,6 +142,16 @@ impl Generator {
             },
             _ => Sampling::ArgMax,
         };
+        // Leave the answer room inside the model's context.
+        let room = self.model.context().saturating_sub(prompt_ids.len());
+        if room == 0 {
+            return Err(Error::BadModel(format!(
+                "the prompt is too long ({} tokens, at most {})",
+                prompt_ids.len(),
+                self.model.context()
+            )));
+        }
+        let max_tokens = opts.max_tokens.min(room);
         let mut sampler = LogitsProcessor::from_sampling(opts.seed, sampling);
         self.model.clear_kv_cache();
 
@@ -152,7 +163,7 @@ impl Generator {
         let mut pos = 0;
         let started = std::time::Instant::now();
         let mut first_token: Option<std::time::Instant> = None;
-        while out.len() < opts.max_tokens {
+        while out.len() < max_tokens {
             let logits = self.model.forward(&input, pos)?.squeeze(0)?;
             pos += input.dim(1)?;
             first_token.get_or_insert_with(std::time::Instant::now);

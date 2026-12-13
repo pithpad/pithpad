@@ -179,16 +179,15 @@ function citeNumbers(citations) {
 function renderAnswer(text, citations, sources) {
   const nums = citeNumbers(citations);
   // Byte offsets from Rust → string positions: encode once, slice bytes.
-  const enc = new TextEncoder().encode(text);
-  const dec = new TextDecoder();
+  const at = byteToIndex(text);
   // Shown without Markdown marks; Copy and "Save as a note" keep them.
   const show = displayChars(text);
-  const plain = (from, to) => show.slice(dec.decode(enc.slice(0, from)).length, dec.decode(enc.slice(0, to)).length).join("");
+  const plain = (from, to) => show.slice(at(from), at(to)).join("");
   const frag = document.createDocumentFragment();
-  let at = 0;
+  let done = 0;
   for (const c of [...citations].sort((a, b) => a.end - b.end)) {
-    if (c.end < at) continue;
-    frag.append(plain(at, c.end));
+    if (c.end < done) continue;
+    frag.append(plain(done, c.end));
     const a = document.createElement("a");
     a.className = "cite";
     a.href = `#src-${c.source}`;
@@ -200,9 +199,9 @@ function renderAnswer(text, citations, sources) {
       document.getElementById(`src-${c.source}`)?.focus({ preventScroll: true });
     });
     frag.append(a);
-    at = c.end;
+    done = c.end;
   }
-  frag.append(plain(at, enc.length));
+  frag.append(plain(done, Infinity));
   pg.askAnswer.replaceChildren(frag);
 }
 
@@ -233,6 +232,26 @@ function renderSources(sources, citations, total) {
   pg.alsoList.textContent = rest.map((s) => s.note.title.trim() || "Untitled").join(" · ");
   pg.sourcesCount.textContent = citations && total && nums.size ? `${nums.size} of ${total} notes` : "";
   pg.also.querySelector(".meta").textContent = citations && !nums.size ? "Read, nothing quoted" : "Also read, not quoted";
+}
+
+/**
+ * Turns UTF-8 byte offsets, as the Rust side reports them, into string
+ * indexes, in one pass over the text. Offsets past the end give the length.
+ */
+function byteToIndex(text) {
+  const index = new Map([[0, 0]]);
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.codePointAt(i);
+    bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    if (c > 0xffff) i++; // the second half of a surrogate pair
+    index.set(bytes, i + 1);
+  }
+  return (byte) => {
+    let b = Math.min(byte, bytes);
+    while (!index.has(b)) b--; // inside a character: round down
+    return index.get(b);
+  };
 }
 
 /**
@@ -309,25 +328,23 @@ function inlineMarks(text, show, a, b) {
 
 /** The excerpt as plain text, with the quoted byte ranges marked. */
 function markQuotes(text, quotes) {
-  const enc = new TextEncoder().encode(text);
-  const dec = new TextDecoder();
-  const charAt = (byte) => dec.decode(enc.slice(0, byte)).length; // UTF-8 offset to string index
+  const at = byteToIndex(text);
   const show = displayChars(text);
-  const ranges = quotes.map((q) => [charAt(q.quote_start), charAt(q.quote_end)]).sort((x, y) => x[0] - y[0]);
+  const ranges = quotes.map((q) => [at(q.quote_start), at(q.quote_end)]).sort((x, y) => x[0] - y[0]);
   const frag = document.createDocumentFragment();
   // Blank lines left by hidden marks (a code fence) collapse to one.
   const flush = (str, marked) => {
     if (!str) return;
     if (marked) { const m = document.createElement("mark"); m.textContent = str; frag.append(m); } else frag.append(str);
   };
-  let at = 0;
+  let done = 0;
   for (const [a, b] of ranges) {
-    if (a < at) continue;
-    flush(show.slice(at, a).join(""), false);
+    if (a < done) continue;
+    flush(show.slice(done, a).join(""), false);
     flush(show.slice(a, b).join("").trim(), true);
-    at = b;
+    done = b;
   }
-  flush(show.slice(at).join("").replace(/\n{3,}/g, "\n\n"), false);
+  flush(show.slice(done).join("").replace(/\n{3,}/g, "\n\n"), false);
   return frag;
 }
 

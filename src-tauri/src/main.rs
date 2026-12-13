@@ -4,6 +4,7 @@
 mod ai;
 mod commands;
 mod downloads;
+mod idle;
 mod settings;
 mod writer;
 

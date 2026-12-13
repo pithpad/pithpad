@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use pithpad_ai::{model_by_id, ModelSpec, MINILM, QWEN25_05B};
 use serde::{Deserialize, Serialize};
@@ -22,7 +23,7 @@ pub struct Settings {
     /// Load the writing model when it is first used (the app opens at
     /// once), rather than at startup.
     pub load_on_first_use: bool,
-    /// Drop the writing model from memory after 10 idle minutes.
+    /// Drop the AI models from memory after a few idle minutes.
     pub free_when_idle: bool,
     /// The last measured writing speed, for the settings page.
     pub last_speed: Option<Speed>,
@@ -75,6 +76,19 @@ impl Settings {
         model_by_id(&self.search_model)
             .filter(|m| m.embed_spec().is_some())
             .unwrap_or(MINILM)
+    }
+}
+
+/// AI models leave memory after this long unused, unless the person turned
+/// that off.
+pub const IDLE_UNLOAD: Duration = Duration::from_secs(5 * 60);
+
+/// How long a model may sit unused in memory (`None`: no limit).
+pub fn idle_limit(app: &tauri::AppHandle) -> Option<Duration> {
+    use tauri::Manager;
+    match app.try_state::<SettingsStore>() {
+        Some(s) => s.get().free_when_idle.then_some(IDLE_UNLOAD),
+        None => Some(IDLE_UNLOAD),
     }
 }
 

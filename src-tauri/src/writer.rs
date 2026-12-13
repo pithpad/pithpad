@@ -4,13 +4,14 @@
 //!
 //! The model is chosen in settings and only downloaded on request. It loads
 //! on first use (or at startup, if the person prefers) and, unless they
-//! turned it off, leaves memory again after ten idle minutes.
+//! turned it off, leaves memory again after a few idle minutes (see
+//! [`IdleSlot`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use pithpad_ai::ask::{self, Source};
 use pithpad_ai::tasks::{self, NoteInput, Task};
@@ -20,11 +21,10 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::ai::Ai;
+use crate::idle::IdleSlot;
 use crate::settings::{SettingsStore, Speed};
 use crate::AppState;
 
-/// Free the model's memory after this long without a job.
-const IDLE_UNLOAD: Duration = Duration::from_secs(10 * 60);
 /// Notes read to answer a question, and characters quoted from each.
 const ASK_NOTES: usize = 4;
 const ASK_CHARS_PER_NOTE: usize = 600;
@@ -140,6 +140,8 @@ enum Msg {
     Refresh,
     /// Drop the model from memory now.
     Unload,
+    /// The model left memory for being idle: update the status.
+    Unloaded,
 }
 
 /// The model in memory, with the spec it was loaded from.
@@ -150,6 +152,7 @@ struct Loaded {
 
 pub struct Writer {
     status: Mutex<WriterStatus>,
+    model: Arc<IdleSlot<Mutex<Loaded>>>,
     tx: Mutex<Sender<Msg>>,
     next_job: AtomicU64,
     /// Jobs with an id at or below this are stopped.
@@ -159,10 +162,20 @@ pub struct Writer {
 impl Writer {
     pub fn start(app: AppHandle, models_dir: PathBuf) -> Arc<Writer> {
         let (tx, rx) = channel();
+        let (settings, unloaded) = (app.clone(), Mutex::new(tx.clone()));
         let writer = Arc::new(Writer {
             status: Mutex::new(WriterStatus::Error {
                 message: "starting".into(),
             }),
+            model: IdleSlot::new(
+                "writer",
+                move || crate::settings::idle_limit(&settings),
+                move || {
+                    if let Ok(tx) = unloaded.lock() {
+                        let _ = tx.send(Msg::Unloaded);
+                    }
+                },
+            ),
             tx: Mutex::new(tx),
             next_job: AtomicU64::new(1),
             stop_upto: AtomicU64::new(0),
@@ -240,35 +253,25 @@ impl Writer {
     }
 
     fn run(&self, app: &AppHandle, models_dir: &Path, rx: &Receiver<Msg>) {
-        let mut model: Option<Loaded> = None;
         let settings = app.state::<SettingsStore>();
         if !settings.get().load_on_first_use {
-            let _ = self.ensure_loaded(app, models_dir, &mut model);
-            self.rest(app, models_dir, &model);
+            let _ = self.ensure_loaded(app, models_dir);
+            self.rest(app, models_dir);
         }
-        loop {
-            let wait = if settings.get().free_when_idle {
-                IDLE_UNLOAD
-            } else {
-                Duration::MAX
-            };
-            let msg = match rx.recv_timeout(wait) {
-                Ok(m) => m,
-                Err(RecvTimeoutError::Timeout) => Msg::Unload,
-                Err(RecvTimeoutError::Disconnected) => return,
-            };
+        while let Ok(msg) = rx.recv() {
             match msg {
-                Msg::Unload => model = None,
+                Msg::Unload => self.model.clear(),
+                Msg::Unloaded => {}
                 Msg::Refresh => {
                     // A different model was chosen: let the old one go.
-                    if model
-                        .as_ref()
-                        .is_some_and(|m| m.spec.id != settings.get().writing_model)
+                    if self
+                        .loaded_spec()
+                        .is_some_and(|s| s.id != settings.get().writing_model)
                     {
-                        model = None;
+                        self.model.clear();
                     }
-                    if model.is_none() && !settings.get().load_on_first_use {
-                        let _ = self.ensure_loaded(app, models_dir, &mut model);
+                    if !self.model.is_loaded() && !settings.get().load_on_first_use {
+                        let _ = self.ensure_loaded(app, models_dir);
                     }
                 }
                 Msg::Run { job, note_id, task } => {
@@ -276,7 +279,7 @@ impl Writer {
                         continue;
                     }
                     let (out, speed) = self
-                        .note_job(app, models_dir, &mut model, job, note_id, task)
+                        .note_job(app, models_dir, job, note_id, task)
                         .unwrap_or_else(|message| (WriterOutput::Error { job, message }, None));
                     self.finish(app, out, speed);
                 }
@@ -285,13 +288,20 @@ impl Writer {
                         continue;
                     }
                     let (out, speed) = self
-                        .ask_job(app, models_dir, &mut model, job, &question)
+                        .ask_job(app, models_dir, job, &question)
                         .unwrap_or_else(|message| (WriterOutput::Error { job, message }, None));
                     self.finish(app, out, speed);
                 }
             }
-            self.rest(app, models_dir, &model);
+            self.rest(app, models_dir);
         }
+    }
+
+    /// The spec of the model in memory, if any.
+    fn loaded_spec(&self) -> Option<ModelSpec> {
+        let m = self.model.peek()?;
+        let spec = m.lock().ok()?.spec;
+        Some(spec)
     }
 
     /// Sends a job's result and remembers the speed it ran at.
@@ -310,11 +320,14 @@ impl Writer {
                 .update(|s| s.last_speed = Some(speed));
         }
         let _ = app.emit("writer-output", out);
+        // Give back what the job used for its working memory.
+        pithpad_ai::release_memory();
     }
 
     /// The status between jobs.
-    fn rest(&self, app: &AppHandle, models_dir: &Path, model: &Option<Loaded>) {
-        if matches!(self.status(), WriterStatus::Error { .. }) && model.is_none() {
+    fn rest(&self, app: &AppHandle, models_dir: &Path) {
+        let loaded = self.loaded_spec();
+        if matches!(self.status(), WriterStatus::Error { .. }) && loaded.is_none() {
             // Keep a load error visible until something changes.
             let fresh = resting_status(app, models_dir, None);
             if matches!(fresh, WriterStatus::Missing { .. }) {
@@ -322,24 +335,20 @@ impl Writer {
             }
             return;
         }
-        self.set_status(
-            app,
-            resting_status(app, models_dir, model.as_ref().map(|m| m.spec)),
-        );
+        self.set_status(app, resting_status(app, models_dir, loaded));
     }
 
-    /// Loads the chosen model unless it is already in memory.
+    /// The chosen model, loading it unless it is already in memory.
     fn ensure_loaded(
         &self,
         app: &AppHandle,
         models_dir: &Path,
-        model: &mut Option<Loaded>,
-    ) -> Result<(), String> {
+    ) -> Result<Arc<Mutex<Loaded>>, String> {
         let spec = app.state::<SettingsStore>().get().writing_spec();
-        if model.as_ref().is_some_and(|m| m.spec.id != spec.id) {
-            *model = None;
+        if self.loaded_spec().is_some_and(|s| s.id != spec.id) {
+            self.model.clear();
         }
-        if model.is_none() {
+        self.model.get_or_load(|| {
             let files = spec.local_files(models_dir).ok_or_else(|| {
                 format!(
                     "{} isn't downloaded yet. Download it in Settings or the writing panel.",
@@ -362,16 +371,14 @@ impl Writer {
                 );
                 message
             })?;
-            *model = Some(Loaded { spec, generator });
-        }
-        Ok(())
+            Ok(Mutex::new(Loaded { spec, generator }))
+        })
     }
 
     fn note_job(
         &self,
         app: &AppHandle,
         models_dir: &Path,
-        model: &mut Option<Loaded>,
         job: u64,
         note_id: i64,
         task: WriteTask,
@@ -390,8 +397,10 @@ impl Writer {
         if note.title.trim().is_empty() && note.body.trim().is_empty() {
             return Err("This note is empty. Write something first.".into());
         }
-        self.ensure_loaded(app, models_dir, model)?;
-        let loaded = model.as_mut().expect("loaded above");
+        let model = self.ensure_loaded(app, models_dir)?;
+        let mut loaded = model
+            .lock()
+            .map_err(|_| "the writing model is unavailable")?;
         let name = loaded.spec.name.to_string();
         self.set_status(
             app,
@@ -441,7 +450,6 @@ impl Writer {
         &self,
         app: &AppHandle,
         models_dir: &Path,
-        model: &mut Option<Loaded>,
         job: u64,
         question: &str,
     ) -> Result<(WriterOutput, Option<f64>), String> {
@@ -505,8 +513,10 @@ impl Writer {
             return Ok((none, None));
         }
 
-        self.ensure_loaded(app, models_dir, model)?;
-        let loaded = model.as_mut().expect("loaded above");
+        let model = self.ensure_loaded(app, models_dir)?;
+        let mut loaded = model
+            .lock()
+            .map_err(|_| "the writing model is unavailable")?;
         let name = loaded.spec.name.to_string();
         self.set_status(
             app,

@@ -13,6 +13,7 @@ mod download;
 mod embedder;
 mod error;
 mod generator;
+mod qwen2;
 pub mod tasks;
 
 pub use download::{
@@ -53,4 +54,20 @@ pub fn default_threads() -> usize {
 /// Logical CPUs.
 pub fn cpu_count() -> usize {
     std::thread::available_parallelism().map_or(4, |n| n.get())
+}
+
+/// Gives freed memory back to the system. After a model is dropped, glibc
+/// keeps most of its pages for reuse (about 300 MB for Qwen2.5-0.5B); this
+/// returns them. Does nothing where that isn't needed.
+pub fn release_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // SAFETY: malloc_trim only releases unused heap pages.
+        unsafe {
+            malloc_trim(0);
+        }
+    }
 }

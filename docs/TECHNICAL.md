@@ -11,7 +11,7 @@ Ollama and no model server.
 **Contents:** [Status](#status) · [Layout](#layout) · [Run it](#run-it) ·
 [Note editor](#note-editor) · [Search by meaning](#search-by-meaning) · [Write Using AI](#write-using-ai) ·
 [Ask your notes](#ask-your-notes) · [Models & settings](#models--settings) ·
-[Speed](#speed) · [Build notes](#build-notes) · [Installers](#installers) ·
+[Speed](#speed) · [Memory](#memory) · [Build notes](#build-notes) · [Installers](#installers) ·
 [Releasing](#releasing)
 
 ## Status
@@ -157,7 +157,7 @@ All revisions are pinned to one commit.
 | Qwen2.5-1.5B-Instruct (Q4_K_M) | writing | 1.1 GB | fuller summaries and better titles, about two thirds of the speed |
 
 Also in settings: CPU threads (applies at the next start), loading the writing
-model at startup or on first use, freeing its memory after 10 idle minutes,
+model at startup or on first use, freeing the models' memory after 5 idle minutes,
 the size of the models folder and the notes file, **Re-index notes**, and
 **Delete models** (notes are never touched). Settings live in
 `settings.json` next to `notes.db`.
@@ -185,6 +185,39 @@ Measured on an i7-12700H laptop, release build, 8 threads:
 Reading the prompt takes 1 to 2.5 s and varies between runs. The settings
 page shows the speed last measured on your machine.
 
+## Memory
+
+The app keeps the AI models in memory only while they are used
+(`src-tauri/src/idle.rs`). Each model sits in an `IdleSlot`: it loads on
+first use, and leaves after 5 idle minutes unless "Free AI memory" is turned
+off in Settings. The search model loads again in a fraction of a second;
+related notes use stored vectors and don't need it. After a model is
+dropped, and after each writing job, `pithpad_ai::release_memory()` asks
+glibc to hand the freed pages back to the system (otherwise it keeps about
+300 MB of them).
+
+The writing models run on `crates/pithpad-ai/src/qwen2.rs`, an adapted copy
+of candle's `quantized_qwen2.rs`. The maths is the same (answers are
+identical, token for token); the difference is that the token table stays
+quantized and only the rows in use are decoded. candle turns the whole table
+into f32 on load, 545 MB for Qwen2.5-0.5B.
+
+Measured with `cargo run --release -p pithpad-ai --example memory`
+(resident memory of the process; the last row is the running app):
+
+| | before | now |
+|---|---|---|
+| Search model loaded | 104 MB | 104 MB |
+| + Qwen2.5-0.5B loaded | 1,069 MB | 632 MB |
+| + Qwen2.5-1.5B loaded | 2,022 MB | 1,231 MB |
+| Writing model dropped | 408 MB | 106 MB |
+| The app after 5 idle minutes (whole process) | 278 MB | 161 MB, of which 14 MB is its own data (the rest is shared libraries) |
+
+With Qwen2.5-1.5B, candle also keeps a re-packed copy of its Q4_K and Q6_K
+matrices for faster maths, built on the first answer (about 1 GB more while
+the model is loaded). Qwen2.5-0.5B's matrices aren't packed (its width, 896,
+doesn't fit those formats), so it doesn't grow.
+
 ## Build notes
 
 - `.cargo/config.toml` builds x86-64 for `x86-64-v3` (AVX2 + FMA, any x86 PC
@@ -207,8 +240,8 @@ cargo install tauri-cli --version "^2" --locked
 cargo tauri build
 ```
 
-This writes `target/release/bundle/deb/Pithpad_0.3.1_amd64.deb` and
-`target/release/bundle/appimage/Pithpad_0.3.1_amd64.AppImage`. Models are not
+This writes `target/release/bundle/deb/Pithpad_0.3.2_amd64.deb` and
+`target/release/bundle/appimage/Pithpad_0.3.2_amd64.AppImage`. Models are not
 inside the installer; the app downloads the ones you pick.
 
 ## Releasing
