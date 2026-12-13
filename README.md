@@ -27,6 +27,10 @@
 
 - **Write notes, and they save as you type.** Add `#tags`, pin the notes that
   matter, and find anything with search (Ctrl K).
+- **Formatted as you write.** Headings, bold, lists, checklists, links, quotes
+  and code look like the real thing, with a toolbar, a menu over selected
+  text, and a "/" menu for blocks. Notes are still saved as plain Markdown,
+  and the **Markdown** button (Ctrl /) shows the text itself.
 - **Search finds what you meant, not only the words you typed.** Searching for
   "laptop speed" also finds a note about a ThinkPad benchmark.
 - **Related notes.** Under each note, Pithpad lists the notes closest to it in
@@ -84,8 +88,9 @@ starts. You can remove the old app with `sudo apt remove note-ai`.
 1. **Open Pithpad.** On first start it downloads its small search model
    (91 MB). After that, search works offline.
 2. **Write a note.** Click **New note** (or press Ctrl N). Tags like
-   `#ideas` go in the bar under the title.
-3. **Try the AI.** Under a note, in **Write with Qwen**, press
+   `#ideas` go in the bar under the title. Use the toolbar, or type `/` on a
+   new line, for headings, lists and checklists.
+3. **Try the AI.** Under a note, in **Write Using AI**, press
    **Download model** once (about 500 MB). Then click **Summarize**. After
    the download it works offline.
 4. **Ask a question.** Click **Ask your notes** in the sidebar and type
@@ -101,6 +106,12 @@ starts. You can remove the old app with `sudo apt remove note-ai`.
 | Ctrl S | Save now (it also saves as you type) |
 | Enter in search | Open the top result |
 | Esc in search | Clear the search |
+| Ctrl B / Ctrl I | Bold / italic |
+| Ctrl L | Add a link to the selected text |
+| Ctrl+click a link | Open it in your browser |
+| / at the start of a line | Insert a heading, list, checklist, quote, code block or divider |
+| Ctrl / | Switch between formatted view and Markdown |
+| Ctrl Z | Undo, including AI text added to a note |
 
 ## Privacy
 

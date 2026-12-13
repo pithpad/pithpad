@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Round-trip check</title>
+<!-- Open with: google-chrome --headless=new --dump-dom file://.../roundtrip.html
+     Each case goes Markdown -> editor -> Markdown. A case passes when the text
+     comes back the same (or as the written "expect"). -->
+<script src="../../../ui/vendor/editor.js"></script>
+<script src="cases.js"></script>
+<pre id="out"></pre>
+<script>
+const lines = [];
+let failed = 0;
+for (const c of window.CASES) {
+  const got = PithpadEditor.roundTrip(c.md).trimEnd();
+  const want = (c.expect ?? c.md).trimEnd();
+  const ok = got === want;
+  if (!ok) failed++;
+  lines.push(`${ok ? "ok  " : "FAIL"} ${c.name}`);
+  if (!ok) lines.push(`  want: ${JSON.stringify(want)}`, `  got:  ${JSON.stringify(got)}`);
+}
+lines.push(`${window.CASES.length - failed} of ${window.CASES.length} passed`);
+document.getElementById("out").textContent = lines.join("\n");
+</script>

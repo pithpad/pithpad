@@ -1,0 +1,297 @@
+// The note editor: Markdown shown as formatted text (TipTap, in
+// vendor/editor.js), a toolbar, a menu over selected text, a "/" menu for
+// blocks, and a Markdown source view. app.js uses it like the plain text box
+// it replaced: `value`, `focus()`, an "input" event, plus `prepend()`.
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const ui = {
+    host: $("md-editor"), toolbar: $("md-toolbar"), block: $("md-block"),
+    source: $("md-source"), sourceToggle: $("md-source-toggle"),
+    bubble: $("md-bubble"), bubbleTools: document.querySelector("#md-bubble .md-bubble-tools"),
+    linkForm: $("md-link-form"), linkUrl: $("md-link-url"), linkRemove: $("md-link-remove"),
+    slash: $("md-slash"),
+  };
+  const listeners = [];
+  // The note's text as loaded. Until the body itself is edited, `value`
+  // returns it untouched, so a title or tag change never rewrites the body.
+  let original = "";
+  let edited = false;
+  const changed = () => { edited = true; listeners.forEach((f) => f()); };
+  let sourceMode = false;
+
+  const md = PithpadEditor.createEditor({
+    element: ui.host,
+    placeholder: "Start writing… Type / for headings, lists and more",
+    onChange: () => { changed(); syncTools(); updateSlash(); },
+    onSelection: () => { syncTools(); updateBubble(); updateSlash(); },
+  });
+  const editor = md.editor;
+  const chain = () => editor.chain().focus();
+
+  // ---------- commands ----------
+
+  const commands = {
+    bold: () => chain().toggleBold().run(),
+    italic: () => chain().toggleItalic().run(),
+    strike: () => chain().toggleStrike().run(),
+    code: () => chain().toggleCode().run(),
+    link: () => openLinkForm(),
+    bulletList: () => chain().toggleBulletList().run(),
+    orderedList: () => chain().toggleOrderedList().run(),
+    taskList: () => chain().toggleTaskList().run(),
+    blockquote: () => chain().toggleBlockquote().run(),
+    codeBlock: () => chain().toggleCodeBlock().run(),
+    horizontalRule: () => chain().setHorizontalRule().run(),
+    h1: () => chain().setHeading({ level: 1 }).run(),
+    h2: () => chain().setHeading({ level: 2 }).run(),
+    h3: () => chain().setHeading({ level: 3 }).run(),
+    p: () => chain().setParagraph().run(),
+  };
+  // Buttons whose pressed state follows the cursor.
+  const marks = ["bold", "italic", "strike", "code", "link", "bulletList", "orderedList", "taskList", "blockquote", "codeBlock"];
+
+  function syncTools() {
+    for (const b of document.querySelectorAll("#md-toolbar [data-cmd], #md-bubble [data-cmd]")) {
+      if (marks.includes(b.dataset.cmd)) b.setAttribute("aria-pressed", String(editor.isActive(b.dataset.cmd)));
+    }
+    ui.block.value = [1, 2, 3].find((level) => editor.isActive("heading", { level }))
+      ? `h${[1, 2, 3].find((level) => editor.isActive("heading", { level }))}`
+      : "p";
+  }
+
+  for (const b of document.querySelectorAll("#md-toolbar [data-cmd], #md-bubble [data-cmd]")) {
+    // Keep the selection: a button click must not take focus from the text.
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", () => commands[b.dataset.cmd]?.());
+  }
+  ui.block.addEventListener("change", () => commands[ui.block.value]?.());
+
+  // ---------- menu over selected text, and links ----------
+
+  function place(pop, top, left) {
+    const box = pop.offsetParent?.getBoundingClientRect() ?? { top: 0, left: 0 };
+    const maxLeft = window.innerWidth - pop.offsetWidth - 12;
+    pop.style.top = `${Math.max(8, top) - box.top}px`;
+    pop.style.left = `${Math.max(8, Math.min(left, maxLeft)) - box.left}px`;
+  }
+
+  function updateBubble() {
+    if (sourceMode) return hideBubble();
+    const { from, to, empty } = editor.state.selection;
+    const linkOpen = !ui.linkForm.hidden;
+    if (linkOpen) return;
+    if (empty || !editor.isFocused || editor.isActive("codeBlock")) return hideBubble();
+    ui.bubble.hidden = false;
+    const a = editor.view.coordsAtPos(from);
+    const b = editor.view.coordsAtPos(to, -1);
+    const mid = (Math.min(a.left, b.left) + Math.max(a.right, b.right)) / 2;
+    place(ui.bubble, a.top - ui.bubble.offsetHeight - 10, mid - ui.bubble.offsetWidth / 2);
+  }
+
+  function hideBubble() {
+    ui.bubble.hidden = true;
+    ui.linkForm.hidden = true;
+    ui.bubbleTools.hidden = false;
+  }
+
+  function openLinkForm() {
+    const { from } = editor.state.selection;
+    ui.bubble.hidden = false;
+    ui.bubbleTools.hidden = true;
+    ui.linkForm.hidden = false;
+    ui.linkRemove.hidden = !editor.isActive("link");
+    ui.linkUrl.value = editor.getAttributes("link").href ?? "";
+    const a = editor.view.coordsAtPos(from);
+    place(ui.bubble, a.top - ui.bubble.offsetHeight - 10, a.left - 20);
+    ui.linkUrl.focus();
+    ui.linkUrl.select();
+  }
+
+  ui.linkForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    let href = ui.linkUrl.value.trim();
+    if (href && !/^[a-z][a-z0-9+.-]*:/i.test(href)) href = href.includes("@") ? `mailto:${href}` : `https://${href}`;
+    const c = editor.chain().focus().extendMarkRange("link");
+    if (!href) c.unsetLink().run();
+    else if (editor.state.selection.empty && !editor.isActive("link")) {
+      // Nothing selected: the address becomes the link's text.
+      c.insertContent({ type: "text", text: ui.linkUrl.value.trim(), marks: [{ type: "link", attrs: { href } }] }).run();
+    } else c.setLink({ href }).run();
+    hideBubble();
+  });
+  ui.linkRemove.addEventListener("click", () => {
+    editor.chain().focus().extendMarkRange("link").unsetLink().run();
+    hideBubble();
+  });
+  ui.linkForm.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); hideBubble(); editor.commands.focus(); }
+  });
+
+  // Links open in the browser with Ctrl+click (a plain click places the cursor).
+  ui.host.addEventListener("click", (e) => {
+    const a = e.target.closest("a[href]");
+    if (!a || !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    const tauri = window.__TAURI__?.core?.invoke;
+    if (tauri) tauri("open_link", { url: a.getAttribute("href") }).catch(() => {});
+    else window.open(a.href, "_blank", "noopener");
+  });
+  ui.host.addEventListener("mouseover", (e) => {
+    const a = e.target.closest("a[href]");
+    if (a && !a.title) a.title = `${a.getAttribute("href")} · Ctrl+click to open`;
+  });
+
+  // ---------- "/" menu ----------
+
+  const blocks = [
+    { id: "h1", label: "Heading 1", hint: "#" },
+    { id: "h2", label: "Heading 2", hint: "##" },
+    { id: "h3", label: "Heading 3", hint: "###" },
+    { id: "bulletList", label: "Bulleted list", hint: "-" },
+    { id: "orderedList", label: "Numbered list", hint: "1." },
+    { id: "taskList", label: "Checklist", hint: "[ ]" },
+    { id: "blockquote", label: "Quote", hint: ">" },
+    { id: "codeBlock", label: "Code block", hint: "```" },
+    { id: "horizontalRule", label: "Divider", hint: "---" },
+  ];
+  const slash = { open: false, items: [], index: 0, from: 0 };
+
+  /** The "/word" typed at the start of the current line, if any. */
+  function slashQuery() {
+    const { $from, empty } = editor.state.selection;
+    if (!empty || !$from.parent.isTextblock || $from.parent.type.name === "codeBlock") return null;
+    const before = $from.parent.textBetween(0, $from.parentOffset, "\n", "\n");
+    const m = /^\/([a-z0-9 ]{0,20})$/i.exec(before);
+    return m ? { text: m[1].toLowerCase(), from: $from.pos - before.length } : null;
+  }
+
+  function updateSlash() {
+    const q = sourceMode ? null : slashQuery();
+    const items = q ? blocks.filter((b) => b.label.toLowerCase().includes(q.text.trim())) : [];
+    if (!q || !items.length) return closeSlash();
+    slash.open = true;
+    if (slash.items.map((i) => i.id).join() !== items.map((i) => i.id).join()) slash.index = 0;
+    slash.items = items;
+    slash.from = q.from;
+    ui.slash.replaceChildren(...items.map((item, i) => {
+      const row = document.createElement("div");
+      row.className = "md-slash-item";
+      row.id = `md-slash-${item.id}`;
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(i === slash.index));
+      const label = document.createElement("span");
+      label.textContent = item.label;
+      const hint = document.createElement("span");
+      hint.className = "hint";
+      hint.textContent = item.hint;
+      row.append(label, hint);
+      row.addEventListener("mousedown", (e) => { e.preventDefault(); chooseSlash(i); });
+      return row;
+    }));
+    ui.slash.hidden = false;
+    editor.view.dom.setAttribute("aria-activedescendant", `md-slash-${items[slash.index].id}`);
+    const c = editor.view.coordsAtPos(editor.state.selection.from);
+    const below = c.bottom + 6;
+    const fits = below + ui.slash.offsetHeight < window.innerHeight - 8;
+    place(ui.slash, fits ? below : c.top - ui.slash.offsetHeight - 6, c.left);
+  }
+
+  function closeSlash() {
+    if (!slash.open) return;
+    slash.open = false;
+    ui.slash.hidden = true;
+    editor.view.dom.removeAttribute("aria-activedescendant");
+  }
+
+  function chooseSlash(i) {
+    const item = slash.items[i];
+    if (!item) return;
+    editor.chain().focus().deleteRange({ from: slash.from, to: editor.state.selection.from }).run();
+    closeSlash();
+    commands[item.id]();
+  }
+
+  // Capture on the wrapper runs before the editor's own key handling.
+  ui.host.addEventListener("keydown", (e) => {
+    if (!slash.open) return;
+    const n = slash.items.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      slash.index = (slash.index + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+    } else if (e.key === "Enter" || e.key === "Tab") {
+      chooseSlash(slash.index);
+    } else if (e.key === "Escape") {
+      closeSlash();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (slash.open) updateSlash();
+  }, true);
+
+  // ---------- keyboard ----------
+
+  ui.host.addEventListener("keydown", (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.shiftKey && e.key.toLowerCase() === "l") { e.preventDefault(); openLinkForm(); }
+  });
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "/" && !$("editor").hidden) { e.preventDefault(); setSourceMode(!sourceMode); }
+  });
+
+  // ---------- Markdown source view ----------
+
+  function setSourceMode(on) {
+    if (on === sourceMode) return;
+    if (on) {
+      ui.source.value = edited ? md.getMarkdown() : original;
+      sourceMode = true;
+    } else {
+      sourceMode = false;
+      md.setMarkdown(ui.source.value);
+      if (!edited) original = ui.source.value;
+    }
+    hideBubble();
+    closeSlash();
+    ui.source.hidden = !on;
+    ui.host.hidden = on;
+    ui.sourceToggle.setAttribute("aria-pressed", String(on));
+    for (const c of ui.toolbar.querySelectorAll("button[data-cmd], select")) c.disabled = on;
+    (on ? ui.source : editor.view.dom).focus();
+  }
+  ui.sourceToggle.addEventListener("click", () => setSourceMode(!sourceMode));
+  ui.source.addEventListener("input", changed);
+
+  document.addEventListener("scroll", hideBubble, true);
+  window.addEventListener("resize", () => { hideBubble(); closeSlash(); });
+
+  // ---------- what app.js uses ----------
+
+  window.noteEditor = {
+    get value() {
+      if (!edited) return original;
+      return sourceMode ? ui.source.value : md.getMarkdown();
+    },
+    set value(text) {
+      hideBubble();
+      closeSlash();
+      original = text ?? "";
+      edited = false;
+      md.setMarkdown(original);
+      ui.source.value = original;
+    },
+    focus(where = "end") {
+      if (sourceMode) ui.source.focus();
+      else md.focus(where);
+    },
+    /** Adds Markdown at the top of the note, as one undoable step. */
+    prepend(text) {
+      if (sourceMode) {
+        ui.source.value = `${text}\n\n${ui.source.value}`;
+        changed();
+      } else {
+        md.prepend(`${text}\n\n`);
+      }
+    },
+    addEventListener(type, f) { if (type === "input") listeners.push(f); },
+  };
+})();

@@ -9,7 +9,7 @@ AI models run on the CPU inside the app with
 Ollama and no model server.
 
 **Contents:** [Status](#status) · [Layout](#layout) · [Run it](#run-it) ·
-[Search by meaning](#search-by-meaning) · [Writing with Qwen](#writing-with-qwen) ·
+[Note editor](#note-editor) · [Search by meaning](#search-by-meaning) · [Write Using AI](#write-using-ai) ·
 [Ask your notes](#ask-your-notes) · [Models & settings](#models--settings) ·
 [Speed](#speed) · [Build notes](#build-notes) · [Installers](#installers) ·
 [Releasing](#releasing)
@@ -54,6 +54,45 @@ Notes are stored in `~/.local/share/dev.pithpad.app/notes.db` on Linux. (The
 app was called NoteAI up to 0.1; on first start, 0.2 moves the old
 `dev.noteai.app` folder there.)
 
+## Note editor
+
+Notes are stored as Markdown. The editor shows them formatted with
+[TipTap](https://tiptap.dev) (ProseMirror) and
+[tiptap-markdown](https://github.com/aguingand/tiptap-markdown), which turns
+Markdown into an editable document and back.
+
+- `ui/vendor/editor.js` is a prebuilt bundle, so the app has no JavaScript
+  build step. Its source is `tools/editor/src/editor.js`; all versions are
+  pinned in `tools/editor/package.json`. To change it:
+
+  ```sh
+  cd tools/editor && npm ci && npm run build
+  ```
+
+  The licences of the bundled packages are in
+  `ui/vendor/editor.LICENSES.txt` (all MIT, BSD-2-Clause, ISC or Python-2.0).
+
+- `ui/note-editor.js` is the toolbar, the menu over selected text, the "/"
+  menu, links and the Markdown source view. It gives `app.js` the same
+  `value` / `focus()` / `input` interface the old text box had.
+- **What is kept as written:** text, line breaks (a single new line stays a
+  new line), lists, checklists, links, code blocks. A note's text is only
+  rewritten when its body is edited; changing the title or tags saves the
+  body exactly as loaded.
+- **What is normalised on edit:** `*` bullets become `-`, `_em_` becomes
+  `*em*`, and a blank line is put between a heading and the list under it.
+- `tools/editor/test/roundtrip.html` sends each case in `test/cases.js`
+  through the editor and back. Open it in a browser, or run
+  `google-chrome --headless=new --allow-file-access-from-files --dump-dom
+  file://$PWD/tools/editor/test/roundtrip.html` and read the `<pre>`.
+- prosemirror-markdown is pinned to 1.13.9: from 1.14 it buffers inline text,
+  and tiptap-markdown 0.9's whitespace trimming around bold and italic then
+  removes letters ("call the **venue**" saved as "ll the **venue**").
+- Lists, previews and search snippets show plain text
+  (`crates/pithpad-core/src/plain.rs` strips the Markdown marks for display).
+- Links open in the browser on Ctrl+click through the `open_link` command,
+  which accepts only `http`, `https` and `mailto` addresses.
+
 ## Search by meaning
 
 On first start the app downloads `sentence-transformers/all-MiniLM-L6-v2`
@@ -72,9 +111,9 @@ After that it works offline. The model runs inside the app with
 Notes past roughly 2,500 words are only searched by meaning in their first
 part; keyword search still covers all of it.
 
-## Writing with Qwen
+## Write Using AI
 
-The "Write with Qwen" panel next to each note summarizes it, suggests a
+The "Write Using AI" panel (Qwen2.5) next to each note summarizes it, suggests a
 title, or suggests tags.
 
 - Summaries stream in as they are written; **Stop** ends one early.

@@ -9,6 +9,7 @@
 mod error;
 mod index;
 mod model;
+mod plain;
 mod query;
 mod store;
 mod tags;

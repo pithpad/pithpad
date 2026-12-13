@@ -398,6 +398,26 @@ pub fn open_folder(app: AppHandle, which: String) -> CmdResult<()> {
         dir
     };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    open_with_system(dir.as_os_str()).map_err(|e| format!("couldn't open {}: {e}", dir.display()))
+}
+
+/// Opens a link from a note in the default browser or mail app. Only web and
+/// mail links: a note can't make the app open files or other programs.
+#[tauri::command]
+pub fn open_link(url: String) -> CmdResult<()> {
+    let lower = url.trim().to_ascii_lowercase();
+    if !(lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:"))
+    {
+        return Err("only web and mail links can be opened".into());
+    }
+    open_with_system(std::ffi::OsStr::new(url.trim()))
+        .map_err(|e| format!("couldn't open the link: {e}"))
+}
+
+/// Hands a path or URL to the system's opener (no shell involved).
+fn open_with_system(target: &std::ffi::OsStr) -> std::io::Result<()> {
     let opener = if cfg!(target_os = "macos") {
         "open"
     } else if cfg!(target_os = "windows") {
@@ -406,8 +426,7 @@ pub fn open_folder(app: AppHandle, which: String) -> CmdResult<()> {
         "xdg-open"
     };
     std::process::Command::new(opener)
-        .arg(&dir)
+        .arg(target)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("couldn't open {}: {e}", dir.display()))
 }

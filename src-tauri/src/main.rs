@@ -78,6 +78,7 @@ fn main() {
             commands::reindex_notes,
             commands::delete_models,
             commands::open_folder,
+            commands::open_link,
             commands::writer_run,
             commands::writer_stop,
         ])

@@ -241,7 +241,7 @@ impl Store {
             Ok(SearchHit {
                 note: summary_from_row(r)?,
                 title_marked: r.get(6)?,
-                snippet: r.get(7)?,
+                snippet: crate::plain::plain(&r.get::<_, String>(7)?),
                 score: r.get(8)?,
                 matched_by: MatchKind::Words,
                 similarity: None,
@@ -321,14 +321,9 @@ pub(crate) fn summary_from_row(r: &Row<'_>) -> rusqlite::Result<NoteSummary> {
     })
 }
 
-/// First words of the body on one line, without Markdown heading or list marks.
+/// First words of the body on one line, as plain text (no Markdown marks).
 pub(crate) fn preview(body: &str) -> String {
-    let flat = body
-        .lines()
-        .map(|l| l.trim().trim_start_matches(['#', '-', '*', '>', ' ']))
-        .filter(|l| !l.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let flat = crate::plain::plain(body);
     let mut out: String = flat.chars().take(PREVIEW_CHARS).collect();
     if flat.chars().count() > PREVIEW_CHARS {
         out.push('…');

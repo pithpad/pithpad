@@ -15,7 +15,7 @@ const el = {
   search: $("search"), newNote: $("new-note"), allNotes: $("all-notes"), allCount: $("all-count"),
   tagList: $("tag-list"), vaultMeta: $("vault-meta"),
   listTitle: $("list-title"), listMeta: $("list-meta"), noteList: $("note-list"), listEmpty: $("list-empty"),
-  editor: $("editor"), title: $("title"), tags: $("tags"), body: $("body"),
+  editor: $("editor"), title: $("title"), tags: $("tags"), body: window.noteEditor,
   saveState: $("save-state"), pin: $("pin"), del: $("delete"),
   wordCount: $("word-count"), edited: $("edited"), toast: $("toast"),
   modes: $("modes"), related: $("related"), relatedEmpty: $("related-empty"),
@@ -416,8 +416,7 @@ function showDraft(out) {
     el.draftText.textContent = out.text;
     el.draftActions.append(
       draftButton("Add to top of note", () => {
-        el.body.value = `${out.text}\n\n${el.body.value}`;
-        onEdit();
+        el.body.prepend(out.text); // one step, so Ctrl Z takes it back out
         clearDraft();
         toast("Summary added to the note");
       }),
@@ -607,7 +606,7 @@ el.tags.addEventListener("blur", () => {
   if (state.current && !state.dirty) el.tags.value = formatTags(state.current.tags);
 });
 el.title.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") { e.preventDefault(); el.body.focus(); }
+  if (e.key === "Enter") { e.preventDefault(); el.body.focus("start"); }
 });
 el.newNote.addEventListener("click", newNote);
 el.allNotes.addEventListener("click", () => setTag(null));

@@ -1,0 +1,25 @@
+{
+  "name": "pithpad-editor",
+  "private": true,
+  "description": "Bundles the visual Markdown editor (TipTap) into ui/vendor/editor.js. Run only when changing the editor; the app loads the built file.",
+  "scripts": {
+    "build": "esbuild src/editor.js --bundle --minify --format=iife --global-name=PithpadEditor --target=es2020 --legal-comments=eof --outfile=../../ui/vendor/editor.js"
+  },
+  "devDependencies": {
+    "@tiptap/core": "3.34.0",
+    "@tiptap/pm": "3.34.0",
+    "@tiptap/starter-kit": "3.34.0",
+    "@tiptap/extension-list": "3.34.0",
+    "@tiptap/extensions": "3.34.0",
+    "@tiptap/extension-hard-break": "3.34.0",
+    "tiptap-markdown": "0.9.0",
+    "esbuild": "0.25.12",
+    "prosemirror-markdown": "1.13.9"
+  },
+  "overrides": {
+    "@tiptap/core": "3.34.0",
+    "@tiptap/pm": "3.34.0",
+    "prosemirror-markdown": "1.13.9"
+  },
+  "//": "prosemirror-markdown stays on 1.13: from 1.14 it buffers inline text, and tiptap-markdown 0.9's whitespace trimming around bold/italic then cuts letters."
+}

@@ -84,14 +84,55 @@
         <span class="sr">Tags</span>
         <input id="tags" placeholder="Add tags, like #ideas #work" autocomplete="off" spellcheck="false">
       </label>
-      <label class="sr" for="body">Note</label>
-      <textarea id="body" placeholder="Start writing…"></textarea>
+      <div class="md-toolbar" id="md-toolbar" role="toolbar" aria-label="Formatting">
+        <label class="sr" for="md-block">Text style</label>
+        <select id="md-block">
+          <option value="p">Text</option>
+          <option value="h1">Heading 1</option>
+          <option value="h2">Heading 2</option>
+          <option value="h3">Heading 3</option>
+        </select>
+        <span class="md-sep" aria-hidden="true"></span>
+        <button class="tb" type="button" data-cmd="bold" aria-label="Bold (Ctrl B)" aria-pressed="false"><b>B</b></button>
+        <button class="tb" type="button" data-cmd="italic" aria-label="Italic (Ctrl I)" aria-pressed="false"><i>I</i></button>
+        <button class="tb" type="button" data-cmd="strike" aria-label="Strikethrough (Ctrl Shift S)" aria-pressed="false"><s>S</s></button>
+        <button class="tb" type="button" data-cmd="code" aria-label="Inline code (Ctrl E)" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg></button>
+        <button class="tb" type="button" data-cmd="link" aria-label="Link (Ctrl L)" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
+        <span class="md-sep" aria-hidden="true"></span>
+        <button class="tb" type="button" data-cmd="bulletList" aria-label="Bulleted list" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg></button>
+        <button class="tb" type="button" data-cmd="orderedList" aria-label="Numbered list" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 5h1.5v4M4 9h3M4 14.5a1.5 1.5 0 0 1 3 0c0 1.5-3 2-3 3.5h3"/></svg></button>
+        <button class="tb" type="button" data-cmd="taskList" aria-label="Checklist" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="6" height="6" rx="1.5"/><path d="M5 7.5l1.2 1.2L8.5 6.3"/><rect x="3.5" y="13.5" width="6" height="6" rx="1.5"/><path d="M13 7.5h8M13 16.5h8"/></svg></button>
+        <button class="tb" type="button" data-cmd="blockquote" aria-label="Quote" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6v12M10 8h10M10 12h10M10 16h6"/></svg></button>
+        <button class="tb" type="button" data-cmd="codeBlock" aria-label="Code block" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9 10l-2 2 2 2M15 10l2 2-2 2"/></svg></button>
+        <button class="tb" type="button" data-cmd="horizontalRule" aria-label="Divider"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16"/></svg></button>
+        <span class="md-sep" aria-hidden="true"></span>
+        <button class="tb wide" type="button" id="md-source-toggle" aria-pressed="false" title="Ctrl /">Markdown</button>
+      </div>
+      <div class="md-editor" id="md-editor"></div>
+      <label class="sr" for="md-source">Note as Markdown</label>
+      <textarea id="md-source" class="md-source" hidden spellcheck="false"></textarea>
+      <div class="md-pop md-bubble" id="md-bubble" role="toolbar" aria-label="Selected text" hidden>
+        <span class="md-bubble-tools">
+          <button class="tb" type="button" data-cmd="bold" aria-label="Bold"><b>B</b></button>
+          <button class="tb" type="button" data-cmd="italic" aria-label="Italic"><i>I</i></button>
+          <button class="tb" type="button" data-cmd="strike" aria-label="Strikethrough"><s>S</s></button>
+          <button class="tb" type="button" data-cmd="code" aria-label="Inline code"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg></button>
+          <button class="tb" type="button" data-cmd="link" aria-label="Link"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
+        </span>
+        <form class="md-link-form" id="md-link-form" hidden novalidate>
+          <label class="sr" for="md-link-url">Link address</label>
+          <input id="md-link-url" type="text" inputmode="url" placeholder="Paste or type a link" autocomplete="off" spellcheck="false">
+          <button class="btn small" type="submit">Apply</button>
+          <button class="btn small" type="button" id="md-link-remove">Remove</button>
+        </form>
+      </div>
+      <div class="md-pop md-slash" id="md-slash" role="listbox" aria-label="Insert a block" hidden></div>
       <div class="editor-foot meta"><span id="word-count" class="num"></span><span id="edited"></span></div>
       </div>
       <aside class="rail" aria-label="On-device AI">
         <section class="panel writer" aria-labelledby="writer-title" aria-busy="false">
           <div class="panel-head">
-            <h2 id="writer-title">Write with Qwen</h2>
+            <h2 id="writer-title">Write Using AI</h2>
             <span class="meta">runs on this CPU</span>
           </div>
           <div id="w-get" hidden>
@@ -250,6 +291,8 @@
 
   <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
 
+  <script src="vendor/editor.js"></script>
+  <script src="note-editor.js"></script>
   <script src="mock-backend.js"></script>
   <script src="app.js"></script>
   <script src="pages.js"></script>
