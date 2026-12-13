@@ -13,7 +13,7 @@ const MARK_END = "\u0003";
 const $ = (id) => document.getElementById(id);
 const el = {
   search: $("search"), newNote: $("new-note"), allNotes: $("all-notes"), allCount: $("all-count"),
-  tagList: $("tag-list"), dbPath: $("db-path"), vaultMeta: $("vault-meta"),
+  tagList: $("tag-list"), vaultMeta: $("vault-meta"),
   listTitle: $("list-title"), listMeta: $("list-meta"), noteList: $("note-list"), listEmpty: $("list-empty"),
   editor: $("editor"), title: $("title"), tags: $("tags"), body: $("body"),
   saveState: $("save-state"), pin: $("pin"), del: $("delete"),
@@ -657,9 +657,4 @@ setInterval(updateFooter, 60000);
   await Promise.all([refreshTags(), refreshList()]);
   const first = el.noteList.querySelector(".item");
   if (first) await openNote(Number(first.dataset.id));
-  try {
-    const path = await invoke("data_location");
-    el.dbPath.textContent = path.replace(/^\/home\/[^/]+/, "~");
-    el.dbPath.title = path;
-  } catch { /* the status line is optional */ }
 })();

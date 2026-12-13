@@ -156,15 +156,6 @@ pub fn list_tags(state: State<'_, AppState>) -> CmdResult<Vec<TagCount>> {
     with_store(&state, |s| s.list_tags())
 }
 
-/// Where the notes file lives, for the status line.
-#[tauri::command]
-pub fn data_location(app: tauri::AppHandle) -> CmdResult<String> {
-    app.path()
-        .app_data_dir()
-        .map(|d| d.join("notes.db").display().to_string())
-        .map_err(|e| e.to_string())
-}
-
 // ---------- models & settings ----------
 
 /// One model as the settings page lists it.

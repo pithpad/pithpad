@@ -66,7 +66,6 @@ fn main() {
             commands::delete_note,
             commands::search_notes,
             commands::list_tags,
-            commands::data_location,
             commands::related_notes,
             commands::ai_status,
             commands::ai_retry,

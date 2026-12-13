@@ -82,7 +82,6 @@ if (!window.__TAURI__) {
       notes.forEach((n) => n.tags.forEach((t) => { counts[t] = (counts[t] || 0) + 1; }));
       return Object.entries(counts).map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
     },
-    data_location: () => "browser preview (nothing is saved)",
     // No model in the browser: "related" is shared tags, scored made-up.
     related_notes: ({ id }) => {
       const me = find(id);
