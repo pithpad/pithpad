@@ -90,6 +90,9 @@ Markdown into an editable document and back.
   removes letters ("call the **venue**" saved as "ll the **venue**").
 - Lists, previews and search snippets show plain text
   (`crates/pithpad-core/src/plain.rs` strips the Markdown marks for display).
+  Ask answers and source cards do the same in `ui/pages.js`
+  (`displayChars`), hiding marks in place so the quoted byte ranges still
+  line up; Copy and "Save as a note" keep the Markdown.
 - Links open in the browser on Ctrl+click through the `open_link` command,
   which accepts only `http`, `https` and `mailto` addresses.
 
@@ -210,11 +213,29 @@ inside the installer; the app downloads the ones you pick.
 
 ## Releasing
 
-1. Bump `version` in the workspace `Cargo.toml` and in
-   `src-tauri/tauri.conf.json`.
-2. `cargo tauri build`, then start the AppImage once to check it opens.
-3. Tag the commit (`git tag -a vX.Y.Z`), push the tag, and attach the `.deb`,
-   the AppImage and a `SHA256SUMS` file to a GitHub release.
+Releases are built by GitHub Actions (`.github/workflows/release.yml`):
+
+1. Set the new version in the workspace `Cargo.toml` and in
+   `src-tauri/tauri.conf.json` (the workflow stops if they differ from the
+   tag).
+2. Optionally write `docs/release-notes/vX.Y.Z.md`. Without it, the notes are
+   generated from the commits since the last release.
+3. Commit, then tag and push:
+
+   ```sh
+   git tag -a vX.Y.Z -m "Pithpad X.Y.Z"
+   git push origin main vX.Y.Z
+   ```
+
+The workflow runs the tests, builds the `.deb` and AppImage on Ubuntu 22.04
+(so the AppImage also runs on older systems), and publishes a release with
+both files and `SHA256SUMS`. A tag with a suffix, such as `v1.0.0-rc.1`, is
+published as a pre-release. Re-running the workflow for a tag replaces the
+files and keeps the notes.
+
+`.github/workflows/ci.yml` checks every push to `main` and every pull
+request: formatting, clippy with warnings as errors, the tests, and that
+`ui/vendor/editor.js` matches what `tools/editor` builds.
 
 The logo sources are in `assets/`: `logo-icon.svg` (app icon), `logo-mark.svg`
 (the bare mark, used in the top bar), `logo-avatar.svg` and

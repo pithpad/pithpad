@@ -18,6 +18,7 @@ const pg = {
   threads: $("threads"), threadsValue: $("threads-value"), threadsMax: $("threads-max"), threadsNote: $("threads-note"),
   lazyLoad: $("lazy-load"), freeIdle: $("free-idle"),
   modelsPath: $("models-path"), modelsSize: $("models-size"), notesPath: $("notes-path"), notesSize: $("notes-size"),
+  zoomIn: $("zoom-in"), zoomOut: $("zoom-out"), zoomReset: $("zoom-reset"), zoomValue: $("zoom-value"),
   openModels: $("open-models"), reindex: $("reindex"), deleteModels: $("delete-models"),
 };
 
@@ -90,7 +91,7 @@ async function submitQuestion(e) {
   if (!question || ask.job) return;
   if (state.writer.state === "missing") { renderAskNeed(); return; }
   ask.last = null;
-  ask.job = { id: null, question, text: "", sources: [], total: 0 };
+  ask.job = { id: null, question, text: "", sources: [], total: 0, early: [] };
   pg.askEmpty.hidden = true;
   pg.askTurn.hidden = false;
   pg.askQuestion.textContent = question;
@@ -100,8 +101,12 @@ async function submitQuestion(e) {
   pg.askMeta.textContent = "Finding the closest notes…";
   pg.askInput.value = "";
   setAskBusy(true);
+  const job = ask.job;
   try {
-    ask.job.id = await invoke("ask_notes", { question });
+    job.id = await invoke("ask_notes", { question });
+    // When the model is already loaded, the first events can arrive before
+    // the job id does: replay the ones that belong to this question.
+    for (const out of job.early.splice(0)) if (out.job === job.id && ask.job === job) window.onAskOutput(out);
   } catch (err) {
     finishAsk();
     pg.askAnswer.textContent = `Couldn't ask: ${err}`;
@@ -117,7 +122,9 @@ function finishAsk() {
 /** Handles `writer-output` for a question; returns true when it was one. */
 window.onAskOutput = function onAskOutput(out) {
   const job = ask.job;
-  if (!job || job.id == null || out.job !== job.id) return false;
+  if (!job) return false;
+  if (job.id == null) { job.early.push(out); return false; } // kept until the id is known
+  if (out.job !== job.id) return false;
   switch (out.kind) {
     case "sources":
       job.sources = out.sources;
@@ -174,11 +181,14 @@ function renderAnswer(text, citations, sources) {
   // Byte offsets from Rust → string positions: encode once, slice bytes.
   const enc = new TextEncoder().encode(text);
   const dec = new TextDecoder();
+  // Shown without Markdown marks; Copy and "Save as a note" keep them.
+  const show = displayChars(text);
+  const plain = (from, to) => show.slice(dec.decode(enc.slice(0, from)).length, dec.decode(enc.slice(0, to)).length).join("");
   const frag = document.createDocumentFragment();
   let at = 0;
   for (const c of [...citations].sort((a, b) => a.end - b.end)) {
     if (c.end < at) continue;
-    frag.append(dec.decode(enc.slice(at, c.end)));
+    frag.append(plain(at, c.end));
     const a = document.createElement("a");
     a.className = "cite";
     a.href = `#src-${c.source}`;
@@ -192,7 +202,7 @@ function renderAnswer(text, citations, sources) {
     frag.append(a);
     at = c.end;
   }
-  frag.append(dec.decode(enc.slice(at)));
+  frag.append(plain(at, enc.length));
   pg.askAnswer.replaceChildren(frag);
 }
 
@@ -225,21 +235,99 @@ function renderSources(sources, citations, total) {
   pg.also.querySelector(".meta").textContent = citations && !nums.size ? "Read, nothing quoted" : "Also read, not quoted";
 }
 
+/**
+ * What to show for each character of a Markdown excerpt: the character, a
+ * replacement ("•" for a bullet, "☑" for a ticked item) or "" to hide a mark
+ * such as ** or the (url) of a link. Positions stay the same as in the note,
+ * so the quoted ranges still land on the right words.
+ */
+function displayChars(text) {
+  const show = Array.from(text, () => null).map((_, i) => text[i]);
+  const hide = (a, b) => { for (let k = a; k < b; k++) show[k] = ""; };
+  let inFence = false;
+  let start = 0;
+  for (const line of text.split("\n")) {
+    const end = start + line.length;
+    const t = line.trim();
+    if (t.startsWith("```") || t.startsWith("~~~")) { inFence = !inFence; hide(start, end); start = end + 1; continue; }
+    if (inFence) { start = end + 1; continue; }
+    if (/^([-*_])\s*(\1\s*){2,}$/.test(t)) { hide(start, end); start = end + 1; continue; }
+    let i = start;
+    while (i < end && /\s/.test(text[i])) i++;
+    hide(start, i);
+    for (;;) {
+      const rest = text.slice(i, end);
+      let m;
+      if ((m = /^#{1,6}\s+/.exec(rest)) || (m = /^>\s?/.exec(rest))) { hide(i, i + m[0].length); i += m[0].length; continue; }
+      if ((m = /^[-*+]\s+\[([ xX])\]\s+/.exec(rest))) {
+        hide(i, i + m[0].length);
+        show[i] = m[1] === " " ? "☐ " : "☑ ";
+        i += m[0].length;
+        break;
+      }
+      if ((m = /^[-*+]\s+/.exec(rest))) { hide(i, i + m[0].length); show[i] = "• "; i += m[0].length; continue; }
+      break;
+    }
+    inlineMarks(text, show, i, end);
+    start = end + 1;
+  }
+  return show;
+}
+
+/** Hides inline marks between a and b: **, ~~, `, *em*, _em_, links, escapes. */
+function inlineMarks(text, show, a, b) {
+  const space = (ch) => ch === undefined || /\s/.test(ch);
+  const word = (ch) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
+  for (let i = a; i < b; i++) {
+    const c = text[i];
+    const prev = i > a ? text[i - 1] : undefined;
+    const next = i + 1 < b ? text[i + 1] : undefined;
+    if (c === "\\" && next && /[!-\/:-@[-`{-~]/.test(next)) { show[i] = ""; i++; continue; }
+    if (c === "[" || (c === "!" && next === "[")) {
+      const open = c === "!" ? i + 1 : i;
+      const close = text.indexOf("]", open + 1);
+      if (close > 0 && close < b && text[close + 1] === "(") {
+        const paren = text.indexOf(")", close + 2);
+        if (paren > 0 && paren < b) {
+          for (let k = i; k <= open; k++) show[k] = "";
+          for (let k = close; k <= paren; k++) show[k] = "";
+          i = open; // the link text is still checked for marks
+          continue;
+        }
+      }
+    }
+    if (c === "`") { show[i] = ""; continue; }
+    if ((c === "*" || c === "~") && next === c) { show[i] = show[i + 1] = ""; i++; continue; }
+    if (c === "*" || c === "_") {
+      const mark = c === "_"
+        ? !(word(prev) && word(next)) && space(prev) !== space(next)
+        : space(prev) !== space(next);
+      if (mark) show[i] = "";
+    }
+  }
+}
+
+/** The excerpt as plain text, with the quoted byte ranges marked. */
 function markQuotes(text, quotes) {
   const enc = new TextEncoder().encode(text);
   const dec = new TextDecoder();
+  const charAt = (byte) => dec.decode(enc.slice(0, byte)).length; // UTF-8 offset to string index
+  const show = displayChars(text);
+  const ranges = quotes.map((q) => [charAt(q.quote_start), charAt(q.quote_end)]).sort((x, y) => x[0] - y[0]);
   const frag = document.createDocumentFragment();
+  // Blank lines left by hidden marks (a code fence) collapse to one.
+  const flush = (str, marked) => {
+    if (!str) return;
+    if (marked) { const m = document.createElement("mark"); m.textContent = str; frag.append(m); } else frag.append(str);
+  };
   let at = 0;
-  const ranges = quotes.map((q) => [q.quote_start, q.quote_end]).sort((a, b) => a[0] - b[0]);
   for (const [a, b] of ranges) {
     if (a < at) continue;
-    frag.append(dec.decode(enc.slice(at, a)));
-    const m = document.createElement("mark");
-    m.textContent = dec.decode(enc.slice(a, b));
-    frag.append(m);
+    flush(show.slice(at, a).join(""), false);
+    flush(show.slice(a, b).join("").trim(), true);
     at = b;
   }
-  frag.append(dec.decode(enc.slice(at)));
+  flush(show.slice(at).join("").replace(/\n{3,}/g, "\n\n"), false);
   return frag;
 }
 
@@ -403,6 +491,19 @@ function chooseModel(kind, m) {
 pg.threads.addEventListener("input", () => { pg.threadsValue.textContent = pg.threads.value; });
 pg.threads.addEventListener("change", () => update({ threads: Number(pg.threads.value) }));
 pg.lazyLoad.addEventListener("change", () => update({ load_on_first_use: pg.lazyLoad.checked }));
+// Display
+function showZoom(level) {
+  pg.zoomValue.textContent = `${Math.round(level * 100)}%`;
+  pg.zoomOut.disabled = level <= 0.5;
+  pg.zoomIn.disabled = level >= 2;
+  pg.zoomReset.disabled = level === 1;
+}
+window.pithpadZoom.listeners.push(showZoom);
+showZoom(window.pithpadZoom.level);
+pg.zoomIn.addEventListener("click", () => window.pithpadZoom.step(1));
+pg.zoomOut.addEventListener("click", () => window.pithpadZoom.step(-1));
+pg.zoomReset.addEventListener("click", () => window.pithpadZoom.reset());
+
 pg.freeIdle.addEventListener("change", () => update({ free_when_idle: pg.freeIdle.checked }));
 pg.openModels.addEventListener("click", () => invoke("open_folder", { which: "models" }).catch((err) => toast(`${err}`)));
 pg.reindex.addEventListener("click", async () => {

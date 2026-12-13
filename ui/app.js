@@ -630,8 +630,55 @@ el.search.addEventListener("keydown", (e) => {
   if (e.key === "Enter") { el.noteList.querySelector(".item")?.click(); }
 });
 
+// ---------- zoom ----------
+
+// The whole window zooms through the webview, like a browser. The level is
+// saved by the backend and applied again at the next start.
+const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+const zoom = {
+  level: 1,
+  listeners: [],
+  async set(level, { quiet = false } = {}) {
+    try {
+      zoom.level = await invoke("set_zoom", { level });
+    } catch (err) {
+      toast(`Couldn't change the zoom: ${err}`);
+      return;
+    }
+    zoom.listeners.forEach((f) => f(zoom.level));
+    if (!quiet) toast(`Zoom ${Math.round(zoom.level * 100)}%`);
+  },
+  step(dir) {
+    const cur = zoom.level;
+    const next = dir > 0
+      ? ZOOM_STEPS.find((z) => z > cur + 0.001) ?? ZOOM_STEPS.at(-1)
+      : ZOOM_STEPS.findLast((z) => z < cur - 0.001) ?? ZOOM_STEPS[0];
+    if (next !== cur) zoom.set(next);
+  },
+  reset() { if (zoom.level !== 1) zoom.set(1); },
+};
+window.pithpadZoom = zoom;
+invoke("zoom_level").then((l) => { zoom.level = l; zoom.listeners.forEach((f) => f(l)); }, () => {});
+
+// Ctrl and the mouse wheel (or a touchpad pinch, which arrives the same way).
+let wheelAt = 0;
+window.addEventListener("wheel", (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  const now = Date.now();
+  if (now - wheelAt < 120) return;
+  wheelAt = now;
+  zoom.step(e.deltaY < 0 ? 1 : -1);
+}, { passive: false });
+
 document.addEventListener("keydown", (e) => {
   const mod = e.ctrlKey || e.metaKey;
+  // Zoom: Ctrl + (or Ctrl =), Ctrl -, Ctrl 0. Also the number pad keys.
+  if (mod && !e.altKey) {
+    if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") { e.preventDefault(); zoom.step(1); return; }
+    if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") { e.preventDefault(); zoom.step(-1); return; }
+    if (e.key === "0" || e.code === "Numpad0") { e.preventDefault(); zoom.reset(); return; }
+  }
   if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); el.search.focus(); el.search.select(); }
   if (mod && e.key.toLowerCase() === "n") { e.preventDefault(); newNote(); }
   if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); flushSave(); }

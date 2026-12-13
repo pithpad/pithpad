@@ -50,7 +50,14 @@ fn main() {
             app.manage(AppState {
                 store: Mutex::new(store),
             });
-            app.manage(settings::SettingsStore::open(&dir));
+            let settings = settings::SettingsStore::open(&dir);
+            let zoom = settings::clamp_zoom(settings.get().zoom);
+            if zoom != 1.0 {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_zoom(zoom);
+                }
+            }
+            app.manage(settings);
             // After the store and settings are managed: the workers read them.
             let models = dir.join("models");
             app.manage(ai::Ai::start(app.handle().clone(), models.clone()));
@@ -79,6 +86,8 @@ fn main() {
             commands::delete_models,
             commands::open_folder,
             commands::open_link,
+            commands::set_zoom,
+            commands::zoom_level,
             commands::writer_run,
             commands::writer_stop,
         ])

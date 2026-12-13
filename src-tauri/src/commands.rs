@@ -401,6 +401,25 @@ pub fn open_folder(app: AppHandle, which: String) -> CmdResult<()> {
     open_with_system(dir.as_os_str()).map_err(|e| format!("couldn't open {}: {e}", dir.display()))
 }
 
+/// Zooms the whole window (50% to 200%) and remembers the level.
+#[tauri::command]
+pub fn set_zoom(
+    window: tauri::WebviewWindow,
+    settings: State<'_, SettingsStore>,
+    level: f64,
+) -> CmdResult<f64> {
+    let level = crate::settings::clamp_zoom(level);
+    window.set_zoom(level).map_err(|e| e.to_string())?;
+    settings.update(|s| s.zoom = level)?;
+    Ok(level)
+}
+
+/// The saved zoom level.
+#[tauri::command]
+pub fn zoom_level(settings: State<'_, SettingsStore>) -> f64 {
+    settings.get().zoom
+}
+
 /// Opens a link from a note in the default browser or mail app. Only web and
 /// mail links: a note can't make the app open files or other programs.
 #[tauri::command]

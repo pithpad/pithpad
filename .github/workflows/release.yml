@@ -1,0 +1,87 @@
+# Pushing a version tag (v0.3.0, v1.0.0-rc.1, ...) builds the Linux
+# installers and publishes them as a GitHub release.
+#
+#   1. Set the same version in Cargo.toml and src-tauri/tauri.conf.json.
+#   2. Optionally write docs/release-notes/vX.Y.Z.md (otherwise the notes are
+#      generated from the commits since the last release).
+#   3. git tag -a vX.Y.Z -m "Pithpad X.Y.Z" && git push origin vX.Y.Z
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    # The oldest supported runner, so the AppImage runs on older systems too.
+    runs-on: ubuntu-22.04
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches the app version
+        run: |
+          want="${TAG#v}"
+          cargo_v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          tauri_v=$(sed -n 's/^ *"version": "\(.*\)",*/\1/p' src-tauri/tauri.conf.json | head -1)
+          echo "tag $want, Cargo.toml $cargo_v, tauri.conf.json $tauri_v"
+          if [ "$want" != "$cargo_v" ] || [ "$want" != "$tauri_v" ]; then
+            echo "::error::Tag $TAG does not match the version in Cargo.toml ($cargo_v) and tauri.conf.json ($tauri_v)."
+            exit 1
+          fi
+          echo "VERSION=$want" >> "$GITHUB_ENV"
+
+      - name: System libraries for Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf file
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Build installers
+        # The prebuilt Tauri CLI from npm, the same version as the local one.
+        run: npx --yes @tauri-apps/cli@2.13.1 build --bundles deb,appimage
+
+      - name: Collect files
+        run: |
+          mkdir dist
+          cp target/release/bundle/deb/Pithpad_${VERSION}_amd64.deb dist/
+          cp target/release/bundle/appimage/Pithpad_${VERSION}_amd64.AppImage dist/
+          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=(--title "Pithpad $VERSION" --verify-tag)
+          if [ -f "docs/release-notes/$TAG.md" ]; then
+            args+=(--notes-file "docs/release-notes/$TAG.md")
+          else
+            args+=(--generate-notes)
+          fi
+          # A tag with a suffix (v1.0.0-rc.1) is a pre-release.
+          case "$VERSION" in *-*) args+=(--prerelease) ;; *) args+=(--latest) ;; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Re-running for a tag: replace the files, keep the notes.
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" "${args[@]}" dist/*
+          fi

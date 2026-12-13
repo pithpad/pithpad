@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/editor.png" width="860" alt="Pithpad showing a meeting note with a summary written by the built-in AI">
+  <img src="docs/screenshots/editor.png" width="860" alt="A formatted meeting note with headings, a list and a checklist, and a summary written by the built-in AI">
 </p>
 
 ## Features
@@ -54,7 +54,7 @@
 | **Answers show where they came from.** The quoted lines are highlighted in the note. | **Results found by meaning**, with the matching sentence shown. |
 
 <p align="center">
-  <img src="docs/screenshots/settings.png" width="860" alt="Models and settings page with the writing model, search model and speed options">
+  <img src="docs/screenshots/settings.png" width="860" alt="Models and settings page with the writing model, search model and zoom">
   <br><i>Choose your models, see how much space they take, and decide how many processor threads to use.</i>
 </p>
 
@@ -112,6 +112,8 @@ starts. You can remove the old app with `sudo apt remove note-ai`.
 | / at the start of a line | Insert a heading, list, checklist, quote, code block or divider |
 | Ctrl / | Switch between formatted view and Markdown |
 | Ctrl Z | Undo, including AI text added to a note |
+| Ctrl + / Ctrl − | Zoom in / out (also Ctrl and the mouse wheel) |
+| Ctrl 0 | Back to 100% zoom |
 
 ## Privacy
 

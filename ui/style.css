@@ -326,6 +326,10 @@ textarea {
 .choice .err { color: var(--negative); font-size: 13px; }
 .card { flex: 999 1 560px; min-width: 0; background: var(--surface); border-radius: 20px; padding: 22px; display: flex; flex-direction: column; gap: 18px; }
 .threads { display: flex; flex-direction: column; gap: 10px; }
+.zoom-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.zoom-ctl { display: flex; align-items: center; gap: 8px; }
+.zoom-ctl .icon { width: 32px; padding: 0; font-size: 16px; }
+.zoom-ctl output { min-width: 48px; text-align: center; }
 .threads .row { display: flex; justify-content: space-between; }
 .threads input { accent-color: var(--text); }
 .toggle { display: flex; gap: 14px; align-items: flex-start; padding-top: 16px; border-top: 1px solid var(--rule); cursor: pointer; }
@@ -341,8 +345,11 @@ textarea {
 /* Narrower windows: the related notes become a strip under the note. */
 @media (max-width: 1360px) {
   .editor { flex-direction: column; gap: 12px; padding-right: 48px; }
-  /* The note scrolls inside its own area; the AI panel below stays in view. */
-  .editor-col { min-height: 240px; }
+  /* The note scrolls inside its own area so the AI panel below stays in
+     view; when the window is too short for both (small or zoomed), the
+     note keeps a usable height and the whole column scrolls instead. */
+  .editor { overflow-y: auto; }
+  .editor-col { min-height: 440px; }
   .rail { flex: none; overflow: visible; }
   .rail { gap: 10px; }
   .panel:not(.writer) { padding: 10px 16px; border-radius: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }

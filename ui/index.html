@@ -243,6 +243,23 @@
         </section>
         <section class="set">
           <div class="set-about">
+            <h2>Display</h2>
+            <p>Make everything bigger or smaller. Ctrl + and Ctrl − work anywhere, Ctrl 0 goes back to 100%.</p>
+          </div>
+          <div class="card">
+            <div class="zoom-row">
+              <span class="strong" id="zoom-label">Zoom</span>
+              <span class="zoom-ctl" role="group" aria-labelledby="zoom-label">
+                <button class="btn small icon" type="button" id="zoom-out" aria-label="Zoom out">−</button>
+                <output class="num" id="zoom-value" aria-live="polite">100%</output>
+                <button class="btn small icon" type="button" id="zoom-in" aria-label="Zoom in">+</button>
+                <button class="btn small" type="button" id="zoom-reset">Reset</button>
+              </span>
+            </div>
+          </div>
+        </section>
+        <section class="set">
+          <div class="set-about">
             <h2>Speed and memory</h2>
             <p>More threads can write faster but leave less for your other apps.</p>
           </div>

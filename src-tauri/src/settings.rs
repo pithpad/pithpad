@@ -26,6 +26,21 @@ pub struct Settings {
     pub free_when_idle: bool,
     /// The last measured writing speed, for the settings page.
     pub last_speed: Option<Speed>,
+    /// How much the whole window is zoomed: 1.0 is 100%.
+    pub zoom: f64,
+}
+
+/// The zoom range, as browsers allow it.
+pub const ZOOM_MIN: f64 = 0.5;
+pub const ZOOM_MAX: f64 = 2.0;
+
+/// A zoom level inside the range, rounded to whole percent. Anything that
+/// isn't a number becomes 100%.
+pub fn clamp_zoom(level: f64) -> f64 {
+    if !level.is_finite() {
+        return 1.0;
+    }
+    (level.clamp(ZOOM_MIN, ZOOM_MAX) * 100.0).round() / 100.0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -44,6 +59,7 @@ impl Default for Settings {
             load_on_first_use: true,
             free_when_idle: true,
             last_speed: None,
+            zoom: 1.0,
         }
     }
 }
@@ -131,6 +147,15 @@ pub fn read(path: &Path) -> Settings {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn zoom_stays_in_range() {
+        assert_eq!(super::clamp_zoom(1.1), 1.1);
+        assert_eq!(super::clamp_zoom(0.1), super::ZOOM_MIN);
+        assert_eq!(super::clamp_zoom(9.0), super::ZOOM_MAX);
+        assert_eq!(super::clamp_zoom(f64::NAN), 1.0);
+        assert_eq!(super::clamp_zoom(1.234_9), 1.23);
+    }
+
     use super::*;
 
     #[test]

@@ -127,6 +127,13 @@ if (!window.__TAURI__) {
       for (const [k, v] of Object.entries(patch)) if (v !== undefined) mockSettings[k] = k === "threads" && v === 0 ? null : v;
       return mockSettings;
     },
+    // The browser preview zooms the page itself.
+    set_zoom: ({ level }) => {
+      mockZoom = Math.min(2, Math.max(0.5, Math.round(level * 100) / 100));
+      document.documentElement.style.zoom = mockZoom;
+      return mockZoom;
+    },
+    zoom_level: () => mockZoom,
     model_download: () => { throw "Downloads need the desktop app."; },
     model_cancel: () => null,
     reindex_notes: () => null,
@@ -155,6 +162,7 @@ if (!window.__TAURI__) {
     },
   };
   let lastJob = 0;
+  let mockZoom = 1;
   const mockSettings = { writing_model: "qwen-0.5", search_model: "minilm", threads: null, load_on_first_use: true, free_when_idle: true, last_speed: { model: "Qwen2.5-0.5B", tokens_per_second: 38, threads: 8 } };
   const stopped = new Set();
   const listeners = {};
