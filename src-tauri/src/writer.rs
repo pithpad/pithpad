@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use pithpad_ai::ask::{self, Source};
-use pithpad_ai::tasks::{self, NoteInput, Task};
+use pithpad_ai::tasks::{self, NoteInput, Rewrite, Task};
 use pithpad_ai::{Generator, ModelSpec};
 use pithpad_core::AskSource;
 use serde::{Deserialize, Serialize};
@@ -65,14 +65,28 @@ pub enum WriteTask {
     Summary,
     Title,
     Tags,
+    /// Rewrites of a selected passage.
+    Grammar,
+    List,
 }
 
-impl From<WriteTask> for Task {
-    fn from(t: WriteTask) -> Self {
-        match t {
-            WriteTask::Summary => Task::Summary,
-            WriteTask::Title => Task::Title,
-            WriteTask::Tags => Task::Tags,
+impl WriteTask {
+    /// The job on a whole note, if this is one.
+    fn note_task(self) -> Option<Task> {
+        match self {
+            WriteTask::Summary => Some(Task::Summary),
+            WriteTask::Title => Some(Task::Title),
+            WriteTask::Tags => Some(Task::Tags),
+            WriteTask::Grammar | WriteTask::List => None,
+        }
+    }
+
+    /// The rewrite of a selection, if this is one.
+    fn rewrite(self) -> Option<Rewrite> {
+        match self {
+            WriteTask::Grammar => Some(Rewrite::Grammar),
+            WriteTask::List => Some(Rewrite::List),
+            _ => None,
         }
     }
 }
@@ -135,6 +149,12 @@ enum Msg {
     Ask {
         job: u64,
         question: String,
+    },
+    Rewrite {
+        job: u64,
+        note_id: i64,
+        task: WriteTask,
+        text: String,
     },
     /// The chosen model or its files changed: recheck, maybe reload.
     Refresh,
@@ -202,6 +222,18 @@ impl Writer {
     pub fn run_task(&self, note_id: i64, task: WriteTask) -> u64 {
         let job = self.new_job();
         self.send(Msg::Run { job, note_id, task });
+        job
+    }
+
+    /// Queues a rewrite of `text`, selected in note `note_id`.
+    pub fn rewrite(&self, note_id: i64, task: WriteTask, text: String) -> u64 {
+        let job = self.new_job();
+        self.send(Msg::Rewrite {
+            job,
+            note_id,
+            task,
+            text,
+        });
         job
     }
 
@@ -280,6 +312,20 @@ impl Writer {
                     }
                     let (out, speed) = self
                         .note_job(app, models_dir, job, note_id, task)
+                        .unwrap_or_else(|message| (WriterOutput::Error { job, message }, None));
+                    self.finish(app, out, speed);
+                }
+                Msg::Rewrite {
+                    job,
+                    note_id,
+                    task,
+                    text,
+                } => {
+                    if self.stopped(job) {
+                        continue;
+                    }
+                    let (out, speed) = self
+                        .rewrite_job(app, models_dir, job, note_id, task, &text)
                         .unwrap_or_else(|message| (WriterOutput::Error { job, message }, None));
                     self.finish(app, out, speed);
                 }
@@ -375,6 +421,68 @@ impl Writer {
         })
     }
 
+    fn rewrite_job(
+        &self,
+        app: &AppHandle,
+        models_dir: &Path,
+        job: u64,
+        note_id: i64,
+        task: WriteTask,
+        text: &str,
+    ) -> Result<(WriterOutput, Option<f64>), String> {
+        let kind = task.rewrite().ok_or("not a rewrite")?;
+        if text.trim().is_empty() {
+            return Err("Select some text first.".into());
+        }
+        if text.chars().count() > tasks::MAX_REWRITE_CHARS {
+            return Err(format!(
+                "That's a long selection. Select at most {} characters, a few paragraphs.",
+                tasks::MAX_REWRITE_CHARS
+            ));
+        }
+        let model = self.ensure_loaded(app, models_dir)?;
+        let mut loaded = model
+            .lock()
+            .map_err(|_| "the writing model is unavailable")?;
+        let name = loaded.spec.name.to_string();
+        self.set_status(
+            app,
+            WriterStatus::Busy {
+                model: name.clone(),
+                job,
+            },
+        );
+        let started = Instant::now();
+        let (out, generated) = tasks::rewrite(&mut loaded.generator, kind, text, |piece| {
+            let _ = app.emit(
+                "writer-output",
+                WriterOutput::Text {
+                    job,
+                    text: piece.to_string(),
+                },
+            );
+            !self.stopped(job)
+        })
+        .map_err(|e| e.to_string())?;
+        let speed = generated.tokens_per_second();
+        Ok((
+            WriterOutput::Done {
+                job,
+                note_id: Some(note_id),
+                task: Some(task),
+                text: out,
+                tags: Vec::new(),
+                citations: Vec::new(),
+                truncated: false,
+                stopped: generated.stopped,
+                tokens: generated.tokens,
+                seconds: started.elapsed().as_secs_f64(),
+                model: name,
+            },
+            speed,
+        ))
+    }
+
     fn note_job(
         &self,
         app: &AppHandle,
@@ -416,7 +524,8 @@ impl Writer {
             vault_tags: &vault_tags,
         };
         let started = Instant::now();
-        let out = tasks::run(&mut loaded.generator, task.into(), &input, |piece| {
+        let kind = task.note_task().ok_or("not a note task")?;
+        let out = tasks::run(&mut loaded.generator, kind, &input, |piece| {
             let _ = app.emit(
                 "writer-output",
                 WriterOutput::Text {

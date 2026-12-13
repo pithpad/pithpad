@@ -8,6 +8,7 @@ const pg = {
   ask: $("ask-page"), settings: $("settings-page"),
   // Ask
   askEmpty: $("ask-empty"), askTurn: $("ask-turn"), askQuestion: $("ask-question"),
+  askPast: $("ask-past"), askNew: $("ask-new"),
   askAnswer: $("ask-answer"), askStop: $("ask-stop"), askSave: $("ask-save"), askCopy: $("ask-copy"),
   askForm: $("ask-form"), askInput: $("ask-input"), askGo: $("ask-go"), askMeta: $("ask-meta"),
   askNeed: $("ask-need"), sources: $("sources"), sourcesCount: $("sources-count"),
@@ -32,7 +33,8 @@ function showView(next) {
   pg.settings.hidden = next !== "settings";
   pg.navAsk.setAttribute("aria-current", String(next === "ask"));
   pg.navSettings.setAttribute("aria-current", String(next === "settings"));
-  el.allNotes.setAttribute("aria-current", String(next === "notes" && !state.tag));
+  el.allNotes.setAttribute("aria-current", String(next === "notes" && !state.tag && !state.trash));
+  el.navTrash.setAttribute("aria-current", String(next === "notes" && state.trash));
   if (next === "ask") { renderAskNeed(); pg.askInput.focus(); }
   if (next === "settings") refreshSettings();
   if (next !== "notes") flushSave();
@@ -53,7 +55,54 @@ function home(path) { return path.replace(/^\/home\/[^/]+/, "~").replace(/^\/Use
 const ask = {
   job: null,        // { id, question, text, sources, total }
   last: null,       // the finished answer, for Save and Copy
+  past: [],         // earlier answers in this conversation, oldest first
 };
+
+// A conversation keeps earlier questions on the page. Each question is still
+// answered on its own: in testing, both writing models answered follow-ups
+// such as "by when?" worse when shown the earlier turns.
+
+/** Moves the finished answer up into the conversation above. */
+function archiveLast() {
+  const t = ask.last;
+  if (!t) return;
+  ask.past.push(t);
+  ask.last = null;
+  const div = document.createElement("div");
+  div.className = "turn past";
+  div.innerHTML = `<div class="q-block"><span class="meta">You asked</span><p class="question"></p></div>
+    <div class="a-block"><div class="answer"></div></div>
+    <div class="ask-actions"></div>`;
+  div.querySelector(".question").textContent = t.question;
+  const show = () => {
+    for (const d of pg.askPast.children) d.classList.toggle("showing", d === div);
+    renderSources(t.sources, t.citations, t.total);
+  };
+  renderAnswer(t.text, t.citations || [], t.sources, div.querySelector(".answer"), show);
+  if (t.sources.length) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn small";
+    b.textContent = "Show its sources";
+    b.addEventListener("click", show);
+    div.querySelector(".ask-actions").append(b);
+  }
+  pg.askPast.append(div);
+}
+
+function newConversation() {
+  if (ask.job) return;
+  ask.past = [];
+  ask.last = null;
+  pg.askPast.replaceChildren();
+  pg.askTurn.hidden = true;
+  pg.askEmpty.hidden = false;
+  pg.sources.hidden = true;
+  pg.askNew.hidden = true;
+  pg.askMeta.textContent = "Reads the 4 closest notes · nothing leaves this computer";
+  setAskBusy(false);
+  pg.askInput.focus();
+}
 
 /** Explains what's missing before a question can be answered. */
 function renderAskNeed() {
@@ -81,8 +130,12 @@ function setAskBusy(busy) {
   pg.askGo.disabled = busy;
   pg.askStop.hidden = !busy;
   // An answer worth keeping cites something; "Your notes don't say" isn't.
-  pg.askSave.hidden = busy || !ask.last?.citations?.length;
+  const turns = [...ask.past, ask.last].filter(Boolean);
+  pg.askSave.hidden = busy || !turns.some((t) => t.citations?.length);
+  pg.askSave.textContent = turns.length > 1 ? "Save conversation as a note" : "Save as a note";
   pg.askCopy.hidden = busy || !ask.last?.text;
+  pg.askNew.hidden = !turns.length && !busy;
+  pg.askNew.disabled = busy;
 }
 
 async function submitQuestion(e) {
@@ -90,7 +143,8 @@ async function submitQuestion(e) {
   const question = pg.askInput.value.trim();
   if (!question || ask.job) return;
   if (state.writer.state === "missing") { renderAskNeed(); return; }
-  ask.last = null;
+  archiveLast();
+  for (const d of pg.askPast.children) d.classList.remove("showing");
   ask.job = { id: null, question, text: "", sources: [], total: 0, early: [] };
   pg.askEmpty.hidden = true;
   pg.askTurn.hidden = false;
@@ -141,8 +195,11 @@ window.onAskOutput = function onAskOutput(out) {
       break;
     case "done":
       finishAsk();
-      ask.last = { question: job.question, text: out.text, sources: job.sources, citations: out.citations };
-      renderAnswer(out.text, out.citations, job.sources);
+      ask.last = { question: job.question, text: out.text, sources: job.sources, citations: out.citations, total: job.total };
+      renderAnswer(out.text, out.citations, job.sources, pg.askAnswer, () => {
+        for (const d of pg.askPast.children) d.classList.remove("showing");
+        renderSources(job.sources, out.citations, job.total);
+      });
       renderSources(job.sources, out.citations, job.total);
       setAskBusy(false);
       pg.askMeta.textContent = out.model
@@ -150,6 +207,7 @@ window.onAskOutput = function onAskOutput(out) {
             `${out.model} · ${out.tokens} tokens in ${out.seconds.toFixed(1)} s`,
             out.stopped ? "stopped early" : null,
             `read ${job.sources.length} closest ${job.sources.length === 1 ? "note" : "notes"}`,
+            ask.past.length ? "answered on its own, without the questions above" : null,
             "nothing leaves this computer",
           ].filter(Boolean).join(" · ")
         : "Try other words, or check the note is saved.";
@@ -176,7 +234,9 @@ function citeNumbers(citations) {
   return order;
 }
 
-function renderAnswer(text, citations, sources) {
+/** Writes an answer into `target`, with its citation marks. `showSources`
+ *  puts this answer's sources in the panel before a mark scrolls to one. */
+function renderAnswer(text, citations, sources, target, showSources) {
   const nums = citeNumbers(citations);
   // Byte offsets from Rust → string positions: encode once, slice bytes.
   const at = byteToIndex(text);
@@ -195,6 +255,7 @@ function renderAnswer(text, citations, sources) {
     a.title = `From “${sources[c.source]?.note.title || "Untitled"}”`;
     a.addEventListener("click", (e) => {
       e.preventDefault();
+      showSources?.();
       document.getElementById(`src-${c.source}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       document.getElementById(`src-${c.source}`)?.focus({ preventScroll: true });
     });
@@ -202,7 +263,7 @@ function renderAnswer(text, citations, sources) {
     done = c.end;
   }
   frag.append(plain(done, Infinity));
-  pg.askAnswer.replaceChildren(frag);
+  target.replaceChildren(frag);
 }
 
 /** Source cards. Before the answer is done (`citations` null) every note
@@ -348,19 +409,28 @@ function markQuotes(text, quotes) {
   return frag;
 }
 
+/** One answer as Markdown, with the notes it cites listed under it. */
+function answerMarkdown(t) {
+  const nums = citeNumbers(t.citations);
+  const cited = [...nums.entries()].sort((a, b) => a[1] - b[1]).map(([i, n]) => `${n}. ${t.sources[i].note.title.trim() || "Untitled"}`);
+  return `${t.text}${cited.length ? `\n\nSources:\n${cited.join("\n")}` : ""}`;
+}
+
+/** Saves the answer, or the whole conversation, as a note. */
 async function saveAnswer() {
-  const last = ask.last;
-  if (!last) return;
-  const nums = citeNumbers(last.citations);
-  const cited = [...nums.entries()].sort((a, b) => a[1] - b[1]).map(([i, n]) => `${n}. ${last.sources[i].note.title.trim() || "Untitled"}`);
-  const body = `${last.text}${cited.length ? `\n\nSources:\n${cited.join("\n")}` : ""}`;
+  const turns = [...ask.past, ask.last].filter(Boolean);
+  if (!turns.length) return;
+  const body = turns.length === 1
+    ? answerMarkdown(turns[0])
+    : turns.map((t) => `## ${t.question}\n\n${answerMarkdown(t)}`).join("\n\n");
   const note = await call("create_note", { tags: ["answer"] });
-  await call("update_note", { id: note.id, update: { title: last.question, body } });
+  await call("update_note", { id: note.id, update: { title: turns[0].question, body } });
   await Promise.all([refreshList(), refreshTags()]);
   toast("Saved as a note");
 }
 
 pg.askForm.addEventListener("submit", submitQuestion);
+pg.askNew.addEventListener("click", newConversation);
 pg.askStop.addEventListener("click", () => { if (ask.job?.id != null) invoke("writer_stop", { job: ask.job.id }).catch(() => {}); });
 pg.askSave.addEventListener("click", () => saveAnswer().catch((err) => toast(`Couldn't save: ${err}`)));
 pg.askCopy.addEventListener("click", async () => {

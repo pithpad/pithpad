@@ -7,6 +7,7 @@
 //! passes in vectors from `pithpad-ai`, which keeps these tests fast.
 
 mod error;
+mod history;
 mod index;
 mod model;
 mod plain;
@@ -15,10 +16,11 @@ mod store;
 mod tags;
 
 pub use error::{Error, Result};
+pub use history::{TRASH_DAYS, VERSION_GAP_MS, VERSION_LIMIT};
 pub use index::{content_hash, embedding_text, MIN_SIMILARITY};
 pub use model::{
-    AskSource, ChunkVector, IndexStatus, MatchKind, Note, NoteSummary, NoteUpdate,
-    PendingEmbedding, RelatedNote, SearchHit, SearchMode, TagCount,
+    AskSource, ChunkVector, IndexStatus, MatchKind, Note, NoteSummary, NoteUpdate, NoteVersion,
+    PendingEmbedding, RelatedNote, SearchHit, SearchMode, TagCount, TrashedNote, VersionInfo,
 };
 pub use store::Store;
 

@@ -12,6 +12,44 @@ pub struct Note {
     pub created_at: i64,
     /// Unix time in milliseconds.
     pub updated_at: i64,
+    /// When it was moved to the trash (Unix ms); `None` for a live note.
+    #[serde(default)]
+    pub deleted_at: Option<i64>,
+}
+
+/// A note in the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrashedNote {
+    pub note: NoteSummary,
+    /// Unix time in milliseconds.
+    pub deleted_at: i64,
+    /// When it will be deleted for good (Unix ms).
+    pub purge_at: i64,
+}
+
+/// One earlier state of a note, as listed in its history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionInfo {
+    pub id: i64,
+    /// Unix time in milliseconds.
+    pub saved_at: i64,
+    /// Why it was kept: `edit`, `ai` (before an AI result was added) or
+    /// `restore` (before an older version was restored).
+    pub reason: String,
+    /// Words in the text, counted like the editor's footer.
+    pub words: i64,
+}
+
+/// An earlier state of a note, in full.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteVersion {
+    pub id: i64,
+    pub note_id: i64,
+    pub title: String,
+    pub body: String,
+    pub tags: Vec<String>,
+    pub saved_at: i64,
+    pub reason: String,
 }
 
 /// A note as shown in lists: no full body, just a one-line preview.

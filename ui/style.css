@@ -256,7 +256,47 @@ textarea {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); margin: 0;
   background: var(--raised); color: var(--text); padding: 10px 16px; border-radius: 999px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 48px);
 }
+.toast:has(#toast-action:not([hidden])) { padding: 6px 6px 6px 20px; }
+#toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Trash */
+.trash-head { margin: 0 20px 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.trash-head p { margin: 0; color: var(--muted); }
+.trash-head[hidden] { display: none; }
+/* Trash lines up with All notes above it, not with the status below. */
+#nav-trash { margin: 0 -10px -4px; }
+#note-list:empty { flex: none; }
+.item .left { color: var(--faint); }
+
+/* A bar above the note: in the trash, or an older version shown */
+.notice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 4px 0 14px;
+  background: var(--surface); border-radius: 16px; padding: 12px 14px 12px 20px;
+}
+.notice[hidden] { display: none; }
+#notice-text { flex: 1 1 240px; }
+#notice-text .faint { color: var(--muted); }
+.notice-actions { display: flex; gap: 8px; }
+.editor.readonly .md-toolbar { display: none; }
+.editor.readonly .title, .editor.readonly .tags input { cursor: default; }
+.editor.trashed .title, .editor.trashed .md-doc { color: var(--muted); }
+
+/* History */
+.history { padding: 18px 12px 14px; }
+.history .panel-head { padding: 0 8px 8px; align-items: center; }
+.history .panel-head .btn { margin-left: auto; }
+.history > .meta { margin: 10px 8px 0; }
+.versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.version {
+  width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 0;
+  border-radius: 12px; background: none; text-align: left; cursor: pointer;
+}
+.version:hover { background: #22211f; }
+.version[aria-current="true"] { background: var(--raised); }
+.version .t { font-weight: 500; }
+.rail.history-open > .panel:not(.history) { display: none; }
 
 /* Pages that replace the list and editor: Ask, Settings */
 .btn.primary { background: var(--text); color: var(--ground); border-color: var(--text); }
@@ -285,6 +325,14 @@ textarea {
 .answer .cite:hover { text-decoration: underline; }
 .answer .note-line { color: var(--muted); }
 .ask-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.new-convo { margin-left: auto; align-self: center; }
+.past-turns { display: flex; flex-direction: column; gap: 28px; }
+.past-turns:empty { display: none; }
+.turn.past { gap: 14px; padding-bottom: 28px; border-bottom: 1px solid var(--rule); }
+.turn.past .question { font-size: 16px; line-height: 24px; }
+.turn.past .answer { color: var(--muted); }
+.turn.past.showing .answer { color: var(--text); }
+.turn.past .ask-actions .meta { align-self: center; }
 .ask-form { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
 .ask-row { display: flex; gap: 8px; align-items: center; }
 .ask-field { flex: 1; min-width: 0; }
@@ -356,13 +404,16 @@ textarea {
   .editor-col { min-height: 440px; }
   .rail { flex: none; overflow: visible; }
   .rail { gap: 10px; }
-  .panel:not(.writer) { padding: 10px 16px; border-radius: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+  .panel:not(.writer):not(.history) { padding: 10px 16px; border-radius: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
   .writer { padding: 12px 16px; border-radius: 14px; }
   .writer .panel-head { padding-bottom: 6px; }
   .writer .panel-head .meta { display: inline; }
   .draft { max-height: 200px; overflow-y: auto; }
   .panel-head { padding: 0; }
   .panel-head .meta { display: none; }
+  .history .panel-head { padding: 0 8px 8px; }
+  .versions { flex-direction: row; flex-wrap: wrap; }
+  .version { width: auto; }
   #related { display: flex; flex-wrap: wrap; gap: 4px 16px; }
   .rel { border: 0; padding: 4px 0; gap: 6px; max-width: 260px; }
   #related-empty { margin: 0; }

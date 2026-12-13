@@ -238,6 +238,38 @@
     if ((e.ctrlKey || e.metaKey) && e.key === "/" && !$("editor").hidden) { e.preventDefault(); setSourceMode(!sourceMode); }
   });
 
+  // ---------- rewriting the selection (the on-device model, in app.js) ----------
+
+  /** The selection as { from, to, text, markdown }, or null. */
+  function selection() {
+    const { from, to, empty } = editor.state.selection;
+    if (empty || sourceMode) return null;
+    const text = editor.state.doc.textBetween(from, to, "\n\n").trim();
+    let markdown = "";
+    try {
+      const { schema } = editor;
+      const content = editor.state.doc.slice(from, to).content;
+      const blocks = content.firstChild?.isInline ? [schema.nodes.paragraph.create(null, content)] : content;
+      markdown = editor.storage.markdown.serializer.serialize(schema.topNodeType.create(null, blocks)).trim();
+    } catch { /* plain text below */ }
+    return text ? { from, to, text, markdown: markdown || text } : null;
+  }
+
+  /** True if the text `sel` was made from is still where it was. */
+  function stillThere(sel) {
+    if (sourceMode || sel.to > editor.state.doc.content.size) return false;
+    return editor.state.doc.textBetween(sel.from, sel.to, "\n\n").trim() === sel.text;
+  }
+
+  for (const b of document.querySelectorAll("#md-bubble [data-rewrite]")) {
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", () => {
+      const sel = selection();
+      hideBubble();
+      if (sel) window.noteEditor.onRewrite?.(b.dataset.rewrite, sel);
+    });
+  }
+
   // ---------- Markdown source view ----------
 
   function setSourceMode(on) {
@@ -293,5 +325,46 @@
       }
     },
     addEventListener(type, f) { if (type === "input") listeners.push(f); },
+    /** Set by app.js: called with ("grammar" | "list", selection). */
+    onRewrite: null,
+    /** Puts Markdown in place of a selection, as one undoable step.
+     *  False if that text has changed since. */
+    replaceSelection(sel, text) {
+      if (!stillThere(sel)) return false;
+      editor.chain().focus().insertContentAt({ from: sel.from, to: sel.to }, text).run();
+      return true;
+    },
+    /** Adds Markdown after the block the selection ends in. */
+    insertBelow(sel, text) {
+      if (!stillThere(sel)) return false;
+      const end = editor.state.doc.resolve(sel.to);
+      const at = end.depth > 0 ? end.after(1) : sel.to;
+      editor.chain().focus().insertContentAt(at, text).run();
+      return true;
+    },
+    /** Read-only shows the note without the toolbar, for the trash and history. */
+    set readOnly(on) {
+      if (on) setSourceMode(false);
+      hideBubble();
+      closeSlash();
+      editor.setEditable(!on);
+      ui.source.readOnly = on;
+      ui.toolbar.hidden = on;
+    },
+    /** The text of each top-level block (paragraph, heading, list…), in order. */
+    blockTexts() {
+      const out = [];
+      editor.state.doc.forEach((node) => out.push(node.textContent.trim()));
+      return out;
+    },
+    /** Marks top-level blocks by index (from 0), or none. A style rule does
+     *  it, so the editor's own document is never touched. */
+    highlightBlocks(indexes) {
+      diffStyle.textContent = indexes
+        .map((i) => `#md-editor .md-doc > :nth-child(${i + 1})`)
+        .join(",\n") + (indexes.length ? " { background: var(--hl-bg); box-shadow: 0 0 0 4px var(--hl-bg); border-radius: 3px; }" : "");
+    },
   };
+  const diffStyle = document.createElement("style");
+  document.head.append(diffStyle);
 })();

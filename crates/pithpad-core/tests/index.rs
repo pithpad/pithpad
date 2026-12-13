@@ -284,6 +284,7 @@ fn vectors_survive_reopening() {
             .len(),
         1
     );
+    drop(s); // Windows can't delete an open database
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -26,6 +26,11 @@ const el = {
   wActions: $("w-actions"), wError: $("w-error"),
   draft: $("draft"), draftText: $("draft-text"), draftTags: $("draft-tags"),
   draftActions: $("draft-actions"), draftMeta: $("draft-meta"),
+  navTrash: $("nav-trash"), trashCount: $("trash-count"), trashHead: $("trash-head"), emptyTrash: $("empty-trash"),
+  notice: $("notice"), noticeText: $("notice-text"), noticeActions: $("notice-actions"),
+  rail: $("rail"), historyOpen: $("history-open"), historyClose: $("history-close"),
+  historyPanel: $("history-panel"), versions: $("versions"),
+  toastText: $("toast-text"), toastAction: $("toast-action"),
 };
 
 const state = {
@@ -38,7 +43,8 @@ const state = {
   saveTimer: 0,
   saving: Promise.resolve(),
   searchTimer: 0,
-  deleteArmed: false,
+  trash: false,     // the list shows the trash
+  history: null,    // { versions, viewing, currentBlocks } while History is open
   writer: { state: "idle" },
   downloads: {},    // model id -> latest model-download event
   job: null,        // { id, noteId, task, text } while the writing model works
@@ -84,11 +90,56 @@ function words(text) {
 }
 
 let toastTimer = 0;
-function toast(msg) {
-  el.toast.textContent = msg;
+/** A short message at the bottom; `action` ({ label, run }) adds a button. */
+function toast(msg, action) {
+  el.toastText.textContent = msg;
+  el.toastAction.hidden = !action;
+  el.toastAction.onclick = action ? () => { el.toast.hidden = true; action.run(); } : null;
+  if (action) el.toastAction.textContent = action.label;
   el.toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.toast.hidden = true; }, 4000);
+  toastTimer = setTimeout(() => { el.toast.hidden = true; }, action ? 8000 : 4000);
+}
+
+/** Two clicks for what can't be undone: the first relabels the button, the
+ *  second (within 4 s) runs `run`. */
+function confirmClick(button, label, run) {
+  if (button.dataset.armed) {
+    clearTimeout(Number(button.dataset.armed));
+    delete button.dataset.armed;
+    button.textContent = button.dataset.label;
+    button.classList.remove("confirm");
+    return run();
+  }
+  button.dataset.label = button.textContent;
+  button.textContent = label;
+  button.classList.add("confirm");
+  button.dataset.armed = setTimeout(() => {
+    delete button.dataset.armed;
+    button.textContent = button.dataset.label;
+    button.classList.remove("confirm");
+  }, 4000);
+}
+
+function count(n, one = "note", many = "notes") {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "today at 4:05 PM", "yesterday at 6:22 PM", "on 12 Dec at 9:10 AM". */
+function at(ms) {
+  const d = new Date(ms);
+  const now = new Date();
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return `today at ${time}`;
+  const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return `yesterday at ${time}`;
+  const opts = { day: "numeric", month: "short" };
+  if (d.getFullYear() !== now.getFullYear()) opts.year = "numeric";
+  return `on ${d.toLocaleDateString([], opts)} at ${time}`;
+}
+
+function day(ms) {
+  return new Date(ms).toLocaleDateString([], { day: "numeric", month: "long" });
 }
 
 async function call(cmd, args) {
@@ -121,11 +172,12 @@ async function refreshTags() {
     p.textContent = "No tags yet";
     el.tagList.append(p);
   }
-  el.allNotes.setAttribute("aria-current", String(state.tag === null));
+  el.allNotes.setAttribute("aria-current", String(state.tag === null && !state.trash));
 }
 
 function setTag(tag) {
   window.showView?.("notes");
+  if (state.trash) { leaveTrash(); showEditor(null); }
   state.tag = tag;
   refreshTags();
   refreshList();
@@ -134,6 +186,8 @@ function setTag(tag) {
 // ---------- list ----------
 
 async function refreshList() {
+  if (state.trash) return refreshTrashList();
+  el.trashHead.hidden = true;
   const searching = state.query.trim() !== "";
   let rows;
   if (searching) {
@@ -181,6 +235,228 @@ function renderItem(n) {
   b.addEventListener("click", () => openNote(n.id));
   li.append(b);
   return li;
+}
+
+// ---------- trash ----------
+
+async function refreshTrashList() {
+  const items = await call("list_trash");
+  if (!state.trash) return;
+  const rows = items.map((t) => ({
+    ...t.note, updated_at: t.deleted_at,
+    titleHtml: escapeHtml(t.note.title), textHtml: escapeHtml(t.note.preview), how: daysLeft(t.purge_at),
+  }));
+  el.listTitle.textContent = "Trash";
+  el.listMeta.textContent = count(rows.length);
+  el.modes.hidden = true;
+  el.trashHead.hidden = rows.length === 0;
+  el.noteList.replaceChildren(...rows.map(renderItem));
+  el.listEmpty.hidden = rows.length > 0;
+  el.listEmpty.textContent = "The trash is empty. Deleted notes wait here for 30 days.";
+  el.trashCount.textContent = rows.length || "";
+}
+
+function daysLeft(purgeAt) {
+  const days = Math.ceil((purgeAt - Date.now()) / 86400000);
+  return days <= 1 ? "Last day in the trash" : `${days} days left`;
+}
+
+async function refreshTrashCount() {
+  const items = await call("list_trash");
+  el.trashCount.textContent = items.length || "";
+}
+
+async function showTrash() {
+  window.showView?.("notes");
+  await flushSave();
+  state.trash = true;
+  state.tag = null;
+  if (state.query) { state.query = ""; el.search.value = ""; }
+  el.navTrash.setAttribute("aria-current", "true");
+  showEditor(null);
+  await Promise.all([refreshTags(), refreshList()]);
+}
+
+function leaveTrash() {
+  state.trash = false;
+  el.navTrash.setAttribute("aria-current", "false");
+  el.trashHead.hidden = true;
+}
+
+async function restoreNote(id) {
+  const note = await call("restore_note", { id });
+  if (state.trash) leaveTrash();
+  showEditor(note);
+  await Promise.all([refreshList(), refreshTags(), refreshTrashCount()]);
+  toast(`Restored “${note.title.trim() || "Untitled"}”`);
+}
+
+async function deleteForever(id) {
+  await call("delete_forever", { id });
+  showEditor(null);
+  await refreshList();
+  await refreshTrashCount();
+  toast("Deleted for good");
+}
+
+async function emptyTrash() {
+  const n = await call("empty_trash");
+  showEditor(null);
+  await refreshList();
+  el.trashCount.textContent = "";
+  toast(`Deleted ${count(n)} for good`);
+}
+
+function showNotice(html, actions) {
+  el.noticeText.innerHTML = html;
+  el.noticeActions.replaceChildren(...actions);
+  el.notice.hidden = false;
+}
+
+function hideNotice() {
+  el.notice.hidden = true;
+  el.noticeActions.replaceChildren();
+}
+
+function noticeButton(label, kind, onClick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = `btn small${kind ? ` ${kind}` : ""}`;
+  b.textContent = label;
+  b.addEventListener("click", () => onClick(b));
+  return b;
+}
+
+const TAGS_HINT = el.tags.placeholder;
+
+/** Locks or unlocks the title, tags and text. */
+function setReadOnly(on) {
+  el.editor.classList.toggle("readonly", on);
+  el.title.readOnly = on;
+  el.tags.readOnly = on;
+  el.tags.placeholder = on ? "" : TAGS_HINT;
+  el.body.readOnly = on;
+}
+
+// ---------- history ----------
+
+async function openHistory() {
+  if (!state.current) return;
+  await flushSave();
+  state.history = { versions: [], viewing: null, currentBlocks: null };
+  el.historyPanel.hidden = false;
+  el.rail.classList.add("history-open");
+  el.historyOpen.setAttribute("aria-expanded", "true");
+  el.versions.replaceChildren();
+  await loadVersions();
+  el.versions.querySelector("button")?.focus();
+}
+
+function closeHistory() {
+  if (!state.history) return;
+  if (state.history.viewing) backToCurrent();
+  state.history = null;
+  el.historyPanel.hidden = true;
+  el.rail.classList.remove("history-open");
+  el.historyOpen.setAttribute("aria-expanded", "false");
+}
+
+async function loadVersions() {
+  const h = state.history;
+  const id = state.current?.id;
+  if (!h || id == null) return;
+  const versions = await call("list_versions", { id });
+  if (state.history !== h || state.current?.id !== id) return;
+  h.versions = versions;
+  renderVersions();
+}
+
+const REASON = { ai: "before an AI result was added", restore: "before a version was restored" };
+
+function renderVersions() {
+  const h = state.history;
+  const rows = [{ id: null, title: "Now", sub: "current text" }].concat(
+    h.versions.map((v) => ({
+      id: v.id,
+      title: at(v.saved_at).replace(/^on /, "").replace(/^./, (c) => c.toUpperCase()),
+      sub: REASON[v.reason] ?? count(v.words, "word", "words"),
+    })),
+  );
+  el.versions.replaceChildren(
+    ...rows.map((r) => {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "version";
+      b.setAttribute("aria-current", String(r.id === h.viewing));
+      b.innerHTML = `<span class="t">${escapeHtml(r.title)}</span><span class="meta">${escapeHtml(r.sub)}</span>`;
+      b.addEventListener("click", () => (r.id === null ? backToCurrent() : viewVersion(r.id)));
+      li.append(b);
+      return li;
+    }),
+  );
+  if (!h.versions.length) {
+    const li = document.createElement("li");
+    li.className = "meta";
+    li.style.padding = "4px 12px 0";
+    li.textContent = "No earlier versions yet. The next time you edit this note, the text before your edit is kept here.";
+    el.versions.append(li);
+  }
+}
+
+async function viewVersion(id) {
+  const h = state.history;
+  if (!h) return;
+  const v = await call("get_version", { version: id });
+  if (state.history !== h || state.current?.id !== v.note_id) return;
+  // The editor still holds the current text: remember its paragraphs.
+  if (!h.viewing) h.currentBlocks = el.body.blockTexts();
+  h.viewing = id;
+  setReadOnly(true);
+  el.title.value = v.title;
+  el.tags.value = formatTags(v.tags);
+  el.body.value = v.body;
+  const now = new Set(h.currentBlocks);
+  const changed = el.body.blockTexts().flatMap((t, i) => (t && !now.has(t) ? [i] : []));
+  el.body.highlightBlocks(changed);
+  updateFooter();
+  showNotice(
+    `The note as it was ${escapeHtml(at(v.saved_at))}.${changed.length ? ' <span class="faint">Highlighted lines differ from now.</span>' : ""}`,
+    [noticeButton("Restore this version", "primary", () => restoreVersion(id)), noticeButton("Back to current", "", backToCurrent)],
+  );
+  renderVersions();
+}
+
+function backToCurrent() {
+  const h = state.history;
+  if (!h?.viewing || !state.current) return;
+  h.viewing = null;
+  el.body.highlightBlocks([]);
+  fillEditor(state.current);
+  setReadOnly(false);
+  hideNotice();
+  renderVersions();
+}
+
+async function restoreVersion(id) {
+  const note = await call("restore_version", { version: id });
+  if (state.current?.id !== note.id) return;
+  if (state.history) state.history.viewing = null;
+  el.body.highlightBlocks([]);
+  state.current = note;
+  fillEditor(note);
+  setReadOnly(false);
+  hideNotice();
+  await loadVersions();
+  await Promise.all([refreshList(), refreshTags()]);
+  toast("Version restored. The text before it is kept in History.");
+}
+
+/** Keeps the note as it is now in its history, before an AI result changes it. */
+async function keepForAi() {
+  if (!state.current) return;
+  await flushSave();
+  try { await invoke("save_version", { id: state.current.id, reason: "ai" }); } catch { /* not worth blocking the edit */ }
 }
 
 function howFound(hit) {
@@ -284,6 +560,8 @@ function showAiStatus(st) {
 // ---------- writing model ----------
 
 const TASK_LABEL = { summary: "Summarize", title: "Suggest title", tags: "Suggest tags" };
+const REWRITE_LABEL = { grammar: "Fix grammar", list: "Make a list" };
+const MAX_REWRITE_CHARS = 2000; // as in pithpad-ai
 
 function showWriterStatus(st) {
   state.writer = st;
@@ -364,6 +642,37 @@ async function runTask(task) {
   }
 }
 
+/** Rewrites the selected text with the writing model; the result waits in
+ *  the panel until it replaces the selection or goes below it. */
+async function runRewrite(task, sel) {
+  if (!state.current || el.editor.classList.contains("readonly")) return;
+  if (state.job) { toast("The model is busy. Wait for it, or press Stop."); return; }
+  if (state.writer.state === "missing") { toast("Download the writing model first, in the Write Using AI panel."); return; }
+  if ([...sel.markdown].length > MAX_REWRITE_CHARS) { toast("That's a long selection. Select a few paragraphs at most."); return; }
+  closeHistory();
+  const noteId = state.current.id;
+  const words = (sel.text.match(/\S+/g) || []).length;
+  clearDraft();
+  el.draft.hidden = false;
+  el.draftText.classList.add("streaming");
+  setDraftMeta(state.writer.state === "ready" ? "Writing…" : "Loading the model…");
+  state.job = { id: null, noteId, task, text: "", sel, label: `${REWRITE_LABEL[task]} · from ${count(words, "selected word", "selected words")}` };
+  renderWriterButtons();
+  el.draftActions.replaceChildren(draftButton("Stop", () => {
+    if (state.job?.id != null) invoke("writer_stop", { job: state.job.id }).catch(() => {});
+  }));
+  el.draft.scrollIntoView({ block: "nearest" });
+  try {
+    state.job.id = await invoke("writer_rewrite", { id: noteId, task, text: sel.markdown });
+  } catch (err) {
+    state.job = null;
+    renderWriterButtons();
+    el.draftActions.replaceChildren();
+    setDraftMeta(`Couldn't start: ${err}`);
+  }
+}
+el.body.onRewrite = runRewrite;
+
 function onWriterOutput(out) {
   if (window.onAskOutput?.(out)) return; // a question, not a note job
   const job = state.job;
@@ -382,10 +691,11 @@ function onWriterOutput(out) {
   if (job.noteId !== state.current?.id) return; // switched notes; drop it
   if (out.kind === "error") {
     el.draftText.textContent = "";
+    el.draftActions.replaceChildren();
     setDraftMeta(out.message);
     return;
   }
-  showDraft(out);
+  showDraft(out, job);
 }
 
 function draftButton(label, onClick) {
@@ -397,9 +707,10 @@ function draftButton(label, onClick) {
   return b;
 }
 
-function showDraft(out) {
+function showDraft(out, job) {
   const speed = out.seconds > 0 ? ` in ${out.seconds.toFixed(1)} s` : "";
   const notes = [`Draft by ${out.model}${speed}`];
+  if (job?.label) notes.unshift(job.label);
   if (out.stopped) notes.push("stopped early");
   if (out.truncated) notes.push("read the first part of the note only");
   notes.push("check it before keeping");
@@ -412,10 +723,23 @@ function showDraft(out) {
     setDraftMeta(`${out.model} had nothing to suggest for this note.`);
     return;
   }
-  if (out.task === "summary") {
+  if (job?.sel) {
+    el.draftText.textContent = out.text;
+    const apply = (below) => async () => {
+      await keepForAi();
+      const done = below ? el.body.insertBelow(job.sel, out.text) : el.body.replaceSelection(job.sel, out.text);
+      if (!done) { toast("That text has changed since. Select it again and retry."); return; }
+      clearDraft();
+    };
+    const replace = draftButton("Replace selection", apply(false));
+    replace.classList.add("primary");
+    el.draftActions.append(replace, draftButton("Insert below", apply(true)), draftButton("Discard", clearDraft));
+    setDraftMeta(`${notes.join(" · ")} · Ctrl Z undoes it`);
+  } else if (out.task === "summary") {
     el.draftText.textContent = out.text;
     el.draftActions.append(
-      draftButton("Add to top of note", () => {
+      draftButton("Add to top of note", async () => {
+        await keepForAi();
         el.body.prepend(out.text); // one step, so Ctrl Z takes it back out
         clearDraft();
         toast("Summary added to the note");
@@ -428,7 +752,8 @@ function showDraft(out) {
   } else if (out.task === "title") {
     el.draftText.textContent = out.text;
     el.draftActions.append(
-      draftButton("Use this title", () => {
+      draftButton("Use this title", async () => {
+        await keepForAi();
         el.title.value = out.text;
         onEdit();
         clearDraft();
@@ -464,17 +789,31 @@ function markCurrentInList() {
 // ---------- editor ----------
 
 function showEditor(note) {
+  closeHistory();
   state.current = note;
   state.dirty = false;
-  state.deleteArmed = false;
   el.editor.hidden = !note;
   if (!note) return markCurrentInList();
-  el.title.value = note.title;
-  el.tags.value = formatTags(note.tags);
-  el.body.value = note.body;
+  fillEditor(note);
+  const trashed = note.deleted_at != null;
+  el.editor.classList.toggle("trashed", trashed);
+  setReadOnly(trashed);
+  el.rail.hidden = trashed;
+  for (const b of [el.historyOpen, el.pin, el.del]) b.hidden = trashed;
+  if (trashed) {
+    const forever = note.deleted_at + 30 * 86400000;
+    showNotice(
+      `In the Trash since ${escapeHtml(at(note.deleted_at))}. Deleted for good on ${escapeHtml(day(forever))}.`,
+      [
+        noticeButton("Restore", "primary", () => restoreNote(note.id)),
+        noticeButton("Delete forever", "danger", (b) => confirmClick(b, "Click again to delete forever", () => deleteForever(note.id))),
+      ],
+    );
+  } else {
+    hideNotice();
+  }
   el.pin.setAttribute("aria-pressed", String(note.pinned));
   el.pin.textContent = note.pinned ? "Pinned" : "Pin";
-  resetDelete();
   updateFooter();
   setSaveState("Saved");
   markCurrentInList();
@@ -483,6 +822,13 @@ function showEditor(note) {
   refreshRelated();
   // A draft belongs to the note it was made for.
   if (!state.job || state.job.noteId !== note.id) clearDraft();
+}
+
+function fillEditor(note) {
+  el.title.value = note.title;
+  el.tags.value = formatTags(note.tags);
+  el.body.value = note.body;
+  updateFooter();
 }
 
 function updateFooter() {
@@ -501,7 +847,7 @@ async function openNote(id) {
 }
 
 function onEdit() {
-  if (!state.current) return;
+  if (!state.current || el.editor.classList.contains("readonly")) return;
   state.dirty = true;
   setSaveState("Editing…");
   updateFooter();
@@ -525,6 +871,7 @@ function save() {
       state.current = saved;
       if (!state.dirty) setSaveState("Saved");
       updateFooter();
+      if (state.history && !state.history.viewing) loadVersions();
       await refreshList();
       if (tagsChanged) await refreshTags();
     } catch (err) {
@@ -542,6 +889,8 @@ function flushSave() {
 
 async function newNote() {
   await flushSave();
+  window.showView?.("notes");
+  if (state.trash) leaveTrash();
   const note = await call("create_note", { tags: state.tag ? [state.tag] : [] });
   if (state.query) { state.query = ""; el.search.value = ""; }
   await refreshList();
@@ -560,36 +909,23 @@ async function togglePin() {
   await refreshList();
 }
 
-function resetDelete() {
-  state.deleteArmed = false;
-  el.del.textContent = "Delete";
-  el.del.classList.remove("confirm");
-}
-
-/** Two clicks to delete: the first arms the button, the second deletes. */
+/** Moves the note to the trash, with Undo. */
 async function onDelete() {
-  if (!state.current) return;
-  if (!state.deleteArmed) {
-    state.deleteArmed = true;
-    el.del.textContent = "Click again to delete";
-    el.del.classList.add("confirm");
-    setTimeout(() => state.deleteArmed && resetDelete(), 4000);
-    return;
-  }
-  const { id, title } = state.current;
-  clearTimeout(state.saveTimer);
-  state.dirty = false;
-  await state.saving;
+  if (!state.current || state.current.deleted_at != null) return;
+  await flushSave();
+  const { id } = state.current;
+  const title = el.title.value.trim() || "Untitled";
   await call("delete_note", { id });
   showEditor(null);
-  await Promise.all([refreshList(), refreshTags()]);
-  toast(`Deleted “${title.trim() || "Untitled"}”`);
+  await Promise.all([refreshList(), refreshTags(), refreshTrashCount()]);
+  toast(`Moved “${title}” to Trash`, { label: "Undo", run: () => restoreNote(id) });
 }
 
 // ---------- search ----------
 
 function onSearchInput() {
   window.showView?.("notes");
+  if (state.trash) { leaveTrash(); showEditor(null); }
   clearTimeout(state.searchTimer);
   state.searchTimer = setTimeout(() => {
     state.query = el.search.value;
@@ -612,6 +948,10 @@ el.newNote.addEventListener("click", newNote);
 el.allNotes.addEventListener("click", () => setTag(null));
 el.pin.addEventListener("click", togglePin);
 el.del.addEventListener("click", onDelete);
+el.navTrash.addEventListener("click", showTrash);
+el.emptyTrash.addEventListener("click", () => confirmClick(el.emptyTrash, "Click again to empty", emptyTrash));
+el.historyOpen.addEventListener("click", () => (state.history ? closeHistory() : openHistory()));
+el.historyClose.addEventListener("click", () => { closeHistory(); el.historyOpen.focus(); });
 el.search.addEventListener("input", onSearchInput);
 for (const b of el.modes.querySelectorAll("button")) b.addEventListener("click", () => setMode(b.dataset.mode));
 for (const b of el.wActions.querySelectorAll("button")) b.addEventListener("click", () => runTask(b.dataset.task));
@@ -700,7 +1040,7 @@ setInterval(updateFooter, 60000);
   } catch { /* status is polled below */ }
   pollAiStatus();
   invoke("writer_status").then(showWriterStatus, () => {});
-  await Promise.all([refreshTags(), refreshList()]);
+  await Promise.all([refreshTags(), refreshList(), refreshTrashCount()]);
   const first = el.noteList.querySelector(".item");
   if (first) await openNote(Number(first.dataset.id));
 })();

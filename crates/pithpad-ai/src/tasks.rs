@@ -112,6 +112,93 @@ pub fn run(
     })
 }
 
+/// Ways to rewrite a selected passage. Kept to the ones a 0.5B model does
+/// reliably: asked to shorten, it dropped facts in half the samples
+/// (examples/rewrite.rs), so there is no "shorter".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rewrite {
+    /// Fix spelling, grammar and punctuation.
+    Grammar,
+    /// Turn the passage into a bulleted list.
+    List,
+}
+
+/// Selections longer than this many characters are refused: the model
+/// keeps a passage's facts well up to a few paragraphs.
+pub const MAX_REWRITE_CHARS: usize = 2000;
+
+/// Rewrites `text`, streaming raw text to `on_text` (returning `false`
+/// stops). The result is Markdown, ready to replace the selection.
+pub fn rewrite(
+    generator: &mut Generator,
+    kind: Rewrite,
+    text: &str,
+    on_text: impl FnMut(&str) -> bool,
+) -> Result<(String, Generated)> {
+    // Chosen from variants tried on sample paragraphs (examples/rewrite.rs).
+    let system = match kind {
+        Rewrite::Grammar => {
+            "Fix the spelling, grammar and punctuation of the user's text. Keep the wording and \
+             meaning otherwise. Reply with the corrected text only."
+        }
+        Rewrite::List => {
+            "Turn the user's text into a bulleted list. One point per line, each starting with \
+             \"- \". Keep every fact. Reply with the list only."
+        }
+    };
+    let text = text.trim();
+    // Room for the answer: a list or a corrected text runs about as long as
+    // the original, plus a little.
+    let input_tokens = generator.count_tokens(text)?;
+    let opts = GenOptions {
+        max_tokens: (input_tokens * 3 / 2 + 32).min(800),
+        ..Default::default()
+    };
+    let generated = generator.chat(system, text, &opts, on_text)?;
+    Ok((clean_rewrite(kind, &generated.text), generated))
+}
+
+/// Strips a lead-in ("Here is the corrected text:") and quotes wrapped
+/// around the whole answer; a list keeps only its "- " lines.
+pub fn clean_rewrite(kind: Rewrite, raw: &str) -> String {
+    let mut t = raw.trim();
+    if let Some((first, rest)) = t.split_once('\n') {
+        let f = first.trim().to_lowercase();
+        if (f.starts_with("here") || f.starts_with("sure")) && f.ends_with(':') {
+            t = rest.trim();
+        }
+    }
+    match kind {
+        Rewrite::Grammar => {
+            let quoted = |o: char, c: char| t.len() > 2 && t.starts_with(o) && t.ends_with(c);
+            if quoted('"', '"') || quoted('“', '”') {
+                let open = t.chars().next().map_or(1, char::len_utf8);
+                let close = t.chars().last().map_or(1, char::len_utf8);
+                t = t[open..t.len() - close].trim();
+            }
+            t.to_string()
+        }
+        Rewrite::List => t
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(|l| {
+                let item = l.trim_start_matches(['-', '*', '•', ' ']);
+                // "1. Buy eggs" becomes "- Buy eggs" too.
+                let item = match item.split_once(". ") {
+                    Some((n, rest)) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => {
+                        rest
+                    }
+                    _ => item,
+                };
+                format!("- {}", item.trim())
+            })
+            .filter(|l| l.len() > 2)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
 /// Swaps a suggestion for a vault tag that is the same word in another
 /// form ("meetings" for "meeting", "app-design" for "design-app" is left
 /// alone), so the vault does not grow near-duplicate tags.
@@ -211,6 +298,31 @@ pub fn clean_tags(raw: &str, existing: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rewrites_are_cleaned() {
+        assert_eq!(
+            clean_rewrite(Rewrite::Grammar, "\"We discussed it, and agreed.\""),
+            "We discussed it, and agreed."
+        );
+        assert_eq!(
+            clean_rewrite(Rewrite::Grammar, "Here is the corrected text:\nI think so."),
+            "I think so."
+        );
+        // A quote inside the text stays.
+        assert_eq!(
+            clean_rewrite(Rewrite::Grammar, "He said \"hi\" twice."),
+            "He said \"hi\" twice."
+        );
+        assert_eq!(
+            clean_rewrite(
+                Rewrite::List,
+                "Here is the list:\n- Buy eggs\n* Call Mum\n\n2. Pick up the parcel\n-"
+            ),
+            "- Buy eggs\n- Call Mum\n- Pick up the parcel"
+        );
+        assert_eq!(clean_rewrite(Rewrite::List, "Buy eggs"), "- Buy eggs");
+    }
 
     #[test]
     fn titles_are_cleaned() {

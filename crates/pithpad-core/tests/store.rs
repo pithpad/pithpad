@@ -214,5 +214,6 @@ fn reopening_a_file_keeps_notes_and_schema() {
     }
     let s = Store::open(&path).unwrap();
     assert_eq!(s.search("restarts", None, 5).unwrap().len(), 1);
+    drop(s); // Windows can't delete an open database
     std::fs::remove_dir_all(&dir).unwrap();
 }

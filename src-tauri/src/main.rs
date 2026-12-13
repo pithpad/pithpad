@@ -34,6 +34,13 @@ Open Ask to ask a question about your notes, and Settings to pick
 models. Nothing you write leaves this computer.
 ";
 
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default()
+}
+
 fn main() {
     settings::move_old_data();
     // Before any thread starts: candle reads this once, so a changed thread
@@ -45,7 +52,9 @@ fn main() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let mut store = Store::open(dir.join("notes.db"))?;
-            if store.count_notes()? == 0 {
+            // Notes past their days in the trash go for good.
+            store.purge_trash(now_ms())?;
+            if store.count_notes()? == 0 && store.count_trash()? == 0 {
                 store.create_note("Welcome to Pithpad", WELCOME_BODY, &["start".to_string()])?;
             }
             app.manage(AppState {
@@ -72,6 +81,14 @@ fn main() {
             commands::create_note,
             commands::update_note,
             commands::delete_note,
+            commands::list_trash,
+            commands::restore_note,
+            commands::delete_forever,
+            commands::empty_trash,
+            commands::list_versions,
+            commands::get_version,
+            commands::save_version,
+            commands::restore_version,
             commands::search_notes,
             commands::list_tags,
             commands::related_notes,
@@ -90,6 +107,7 @@ fn main() {
             commands::set_zoom,
             commands::zoom_level,
             commands::writer_run,
+            commands::writer_rewrite,
             commands::writer_stop,
         ])
         .run(tauri::generate_context!())

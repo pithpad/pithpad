@@ -11,7 +11,7 @@ Ollama and no model server.
 **Contents:** [Status](#status) · [Layout](#layout) · [Run it](#run-it) ·
 [Note editor](#note-editor) · [Search by meaning](#search-by-meaning) · [Write Using AI](#write-using-ai) ·
 [Ask your notes](#ask-your-notes) · [Models & settings](#models--settings) ·
-[Speed](#speed) · [Memory](#memory) · [Build notes](#build-notes) · [Installers](#installers) ·
+[Conversations in Ask](#conversations-in-ask) · [Trash and history](#trash-and-history) · [Speed](#speed) · [Memory](#memory) · [Build notes](#build-notes) · [Installers](#installers) ·
 [Releasing](#releasing)
 
 ## Status
@@ -126,6 +126,14 @@ title, or suggests tags.
 - Suggested tags that are another form of a tag you already use ("meetings"
   for `#meeting`) become that tag.
 - Notes longer than about 1,200 tokens are read from the start only.
+- **Rewrite a selection** (`tasks::rewrite`): the menu over selected text
+  offers *Fix grammar* and *Make a list*. The selection goes to the model as
+  Markdown, at most 2,000 characters; the result can replace it or go below
+  it, as one step Ctrl Z undoes. Before applying, the editor checks the
+  selected text is still there, so a stale result never lands on other
+  words. *Shorter* was tried and left out: on sample paragraphs both
+  Qwen2.5 models dropped facts in about half the cases
+  (`cargo run --release -p pithpad-ai --example rewrite`).
 
 ## Ask your notes
 
@@ -171,6 +179,39 @@ shows notes that are clearly related.
 SmolLM2-135M was tried as a third, quicker writing model and dropped: its
 titles were sentence fragments and its answers made things up
 (`examples/prompts.rs`, `examples/ask.rs`).
+
+## Conversations in Ask
+
+Questions asked one after another stay on the Ask page as a conversation,
+each with its own sources (*Show its sources*), and *Save conversation as a
+note* keeps them all. *New conversation* clears the page.
+
+Each question is still answered on its own. Follow-ups were tried three
+ways (the earlier turns in the chat prompt, the previous question joined to
+the new one, and the earlier answer quoted in the question) and none was
+reliable: on both Qwen2.5 models "By when?" or "Where?" after a question
+often got "Your notes don't say", or the question echoed back. The meta line
+under an answer says so when there are earlier questions.
+
+## Trash and history
+
+`crates/pithpad-core/src/history.rs`, schema migration 3.
+
+- **Trash:** Delete sets `notes.deleted_at`. A trashed note leaves lists, tag
+  counts, keyword search and the index status; its vectors are deleted at
+  once, so search by meaning, related notes and Ask drop it too, and the
+  indexer embeds it again if it is restored. It can be read but not edited.
+  Notes are deleted for good after 30 days (checked at startup), with
+  *Delete forever*, or with *Empty trash*.
+- **History:** `note_versions` keeps earlier states of a note. The app saves
+  as you type, so a version is kept only when an edit comes 10 minutes or
+  more after the newest one (holding the note as it was before that edit),
+  plus always before an AI result is added and before an older version is
+  restored. Identical copies are skipped; each note keeps its newest 50.
+- The history view shows a version read-only in the editor and highlights
+  the top-level blocks whose text isn't in the current note. It does this
+  with a style rule by block position, so the editor's document is never
+  touched.
 
 ## Speed
 

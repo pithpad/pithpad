@@ -85,7 +85,8 @@ impl Store {
                 let mut stmt = self.conn.prepare(
                     "SELECT n.id, n.title, n.body, n.updated_at, i.model, i.content_hash
                      FROM notes n LEFT JOIN note_index i ON i.note_id = n.id
-                     WHERE i.note_id IS NULL OR i.model != ?1 OR i.source_updated_at != n.updated_at
+                     WHERE n.deleted_at IS NULL
+                       AND (i.note_id IS NULL OR i.model != ?1 OR i.source_updated_at != n.updated_at)
                      ORDER BY n.updated_at DESC, n.id DESC
                      LIMIT ?2",
                 )?;
@@ -186,8 +187,9 @@ impl Store {
     pub fn index_status(&self, model: &str) -> Result<IndexStatus> {
         Ok(self.conn.query_row(
             "SELECT (SELECT count(*) FROM notes n JOIN note_index i ON i.note_id = n.id
-                     WHERE i.model = ?1 AND i.source_updated_at = n.updated_at),
-                    (SELECT count(*) FROM notes)",
+                     WHERE i.model = ?1 AND i.source_updated_at = n.updated_at
+                       AND n.deleted_at IS NULL),
+                    (SELECT count(*) FROM notes WHERE deleted_at IS NULL)",
             [model],
             |r| {
                 Ok(IndexStatus {

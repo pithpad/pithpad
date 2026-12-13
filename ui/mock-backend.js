@@ -35,9 +35,18 @@ if (!window.__TAURI__) {
   const markIn = (text, terms) =>
     terms.reduce((s, t) => s.replace(new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\w*)`, "gi"), `${S}$1${E}`), text);
   const clone = (x) => JSON.parse(JSON.stringify(x));
+  const live = () => notes.filter((n) => !n.deleted_at);
+  const versions = []; // { id, note_id, title, body, tags, saved_at, reason }
+  let nextVersion = 1;
+  const keep = (n, reason) => {
+    const last = versions.filter((v) => v.note_id === n.id).at(-1);
+    if (last && last.title === n.title && last.body === n.body && last.tags.join() === n.tags.join()) return;
+    if (reason === "edit" && last && Date.now() - last.saved_at < 600000) return;
+    versions.push({ id: nextVersion++, note_id: n.id, title: n.title, body: n.body, tags: [...n.tags], saved_at: Date.now(), reason });
+  };
 
   const commands = {
-    list_notes: ({ tag }) => notes.filter((n) => !tag || n.tags.includes(norm(tag))).sort(order).map(summary),
+    list_notes: ({ tag }) => live().filter((n) => !tag || n.tags.includes(norm(tag))).sort(order).map(summary),
     get_note: ({ id }) => find(id),
     create_note: ({ tags }) => {
       add("", "", normAll(tags), 0);
@@ -51,21 +60,35 @@ if (!window.__TAURI__) {
         pinned: update.pinned ?? n.pinned,
         tags: update.tags ? normAll(update.tags) : n.tags,
       };
+      if (n.deleted_at) throw `note ${id} is in the trash; restore it to edit it`;
       const edited = next.title !== n.title || next.body !== n.body || next.tags.join() !== n.tags.join();
+      if (edited) keep(n, "edit");
       Object.assign(n, next);
       if (edited) n.updated_at = Math.max(Date.now(), n.updated_at + 1);
       return n;
     },
-    delete_note: ({ id }) => {
-      find(id);
-      notes.splice(notes.findIndex((n) => n.id === id), 1);
-      return null;
+    delete_note: ({ id }) => { find(id).deleted_at = Date.now(); return null; },
+    list_trash: () => notes.filter((n) => n.deleted_at).sort((a, b) => b.deleted_at - a.deleted_at)
+      .map((n) => ({ note: summary(n), deleted_at: n.deleted_at, purge_at: n.deleted_at + 30 * day })),
+    restore_note: ({ id }) => { const n = find(id); n.deleted_at = null; return n; },
+    delete_forever: ({ id }) => { notes.splice(notes.findIndex((n) => n.id === id && n.deleted_at), 1); return null; },
+    empty_trash: () => { const gone = notes.filter((n) => n.deleted_at).length; for (let i = notes.length - 1; i >= 0; i--) if (notes[i].deleted_at) notes.splice(i, 1); return gone; },
+    list_versions: ({ id }) => versions.filter((v) => v.note_id === id).reverse()
+      .map((v) => ({ id: v.id, saved_at: v.saved_at, reason: v.reason, words: `${v.title} ${v.body}`.split(/\s+/).filter(Boolean).length })),
+    get_version: ({ version }) => clone(versions.find((v) => v.id === version)),
+    save_version: ({ id, reason }) => { keep(find(id), reason); return null; },
+    restore_version: ({ version }) => {
+      const v = versions.find((x) => x.id === version);
+      const n = find(v.note_id);
+      keep(n, "restore");
+      Object.assign(n, { title: v.title, body: v.body, tags: [...v.tags], updated_at: Date.now() });
+      return n;
     },
     search_notes: ({ query, tag }) => {
       const terms = query.toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
       if (!terms.length) return [];
       const hay = (n) => (n.title + " " + n.body).toLowerCase();
-      return notes
+      return live()
         .filter((n) => (!tag || n.tags.includes(norm(tag))) && terms.every((t) => hay(n).includes(t)))
         .map((n) => ({
           note: summary(n),
@@ -79,7 +102,7 @@ if (!window.__TAURI__) {
     },
     list_tags: () => {
       const counts = {};
-      notes.forEach((n) => n.tags.forEach((t) => { counts[t] = (counts[t] || 0) + 1; }));
+      live().forEach((n) => n.tags.forEach((t) => { counts[t] = (counts[t] || 0) + 1; }));
       return Object.entries(counts).map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
     },
     // No model in the browser: "related" is shared tags, scored made-up.
@@ -158,6 +181,14 @@ if (!window.__TAURI__) {
         emit("writer-output", { kind: "done", job, note_id: id, task, text: task === "tags" ? tags.join(" ") : text, tags, citations: [], truncated: false, stopped: stopped.has(job), tokens: words.length, seconds: words.length * 0.06, model: "Qwen2.5-0.5B" });
       };
       setTimeout(step, 300);
+      return job;
+    },
+    writer_rewrite: ({ id, task, text }) => {
+      const job = ++lastJob;
+      const out = task === "list"
+        ? text.split(/(?<=[.!?])\s+/).filter(Boolean).map((s) => `- ${s}`).join("\n")
+        : text.replace(/^./, (c) => c.toUpperCase()).replace(/\bi\b/g, "I");
+      setTimeout(() => emit("writer-output", { kind: "done", job, note_id: id, task, text: out, tags: [], citations: [], truncated: false, stopped: false, tokens: out.split(/\s+/).length, seconds: 0.8, model: "Qwen2.5-0.5B" }), 300);
       return job;
     },
   };

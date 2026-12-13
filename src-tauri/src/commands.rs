@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use pithpad_core::{
-    Note, NoteSummary, NoteUpdate, RelatedNote, SearchHit, SearchMode, Store, TagCount,
+    Note, NoteSummary, NoteUpdate, NoteVersion, RelatedNote, SearchHit, SearchMode, Store,
+    TagCount, TrashedNote, VersionInfo,
 };
 use std::path::{Path, PathBuf};
 
@@ -66,11 +67,67 @@ pub fn update_note(
     Ok(note)
 }
 
+/// Moves the note to the trash.
 #[tauri::command]
 pub fn delete_note(state: State<'_, AppState>, ai: State<'_, Arc<Ai>>, id: i64) -> CmdResult<()> {
-    with_store(&state, |s| s.delete_note(id))?;
+    with_store(&state, |s| s.trash_note(id))?;
     ai.notes_changed();
     Ok(())
+}
+
+#[tauri::command]
+pub fn list_trash(state: State<'_, AppState>) -> CmdResult<Vec<TrashedNote>> {
+    with_store(&state, |s| s.list_trash())
+}
+
+#[tauri::command]
+pub fn restore_note(
+    state: State<'_, AppState>,
+    ai: State<'_, Arc<Ai>>,
+    id: i64,
+) -> CmdResult<Note> {
+    let note = with_store(&state, |s| s.restore_note(id))?;
+    ai.notes_changed(); // index it again for search by meaning
+    Ok(note)
+}
+
+#[tauri::command]
+pub fn delete_forever(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
+    with_store(&state, |s| s.delete_forever(id))
+}
+
+#[tauri::command]
+pub fn empty_trash(state: State<'_, AppState>) -> CmdResult<usize> {
+    with_store(&state, |s| s.empty_trash())
+}
+
+#[tauri::command]
+pub fn list_versions(state: State<'_, AppState>, id: i64) -> CmdResult<Vec<VersionInfo>> {
+    with_store(&state, |s| s.list_versions(id))
+}
+
+#[tauri::command]
+pub fn get_version(state: State<'_, AppState>, version: i64) -> CmdResult<NoteVersion> {
+    with_store(&state, |s| s.get_version(version))
+}
+
+/// Keeps the note as it is now in its history: before an AI result is
+/// added to it, say. `reason` is `ai` or `restore`.
+#[tauri::command]
+pub fn save_version(state: State<'_, AppState>, id: i64, reason: String) -> CmdResult<()> {
+    let reason = if reason == "restore" { "restore" } else { "ai" };
+    with_store(&state, |s| s.save_version(id, reason))
+}
+
+#[tauri::command]
+pub fn restore_version(
+    state: State<'_, AppState>,
+    ai: State<'_, Arc<Ai>>,
+    version: i64,
+) -> CmdResult<Note> {
+    let note = with_store(&state, |s| s.restore_version(version))?;
+    ai.notes_changed();
+    Ok(note)
 }
 
 /// One search box: `mode` is `hybrid` (default), `meaning` or `words`.
@@ -144,6 +201,17 @@ pub fn ask_notes(writer: State<'_, Arc<Writer>>, question: String) -> u64 {
 #[tauri::command]
 pub fn writer_run(writer: State<'_, Arc<Writer>>, id: i64, task: WriteTask) -> u64 {
     writer.run_task(id, task)
+}
+
+/// Rewrites `text`, selected in note `id`: `task` is `grammar` or `list`.
+#[tauri::command]
+pub fn writer_rewrite(
+    writer: State<'_, Arc<Writer>>,
+    id: i64,
+    task: WriteTask,
+    text: String,
+) -> u64 {
+    writer.rewrite(id, task, text)
 }
 
 #[tauri::command]

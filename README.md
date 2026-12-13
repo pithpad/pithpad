@@ -38,9 +38,16 @@
 - **Summaries, titles and tags.** One click asks the built-in AI to summarize
   a note, suggest a title, or suggest tags. Nothing changes until you accept
   it.
+- **Fix grammar, or make a list.** Select some text and the menu over it
+  offers **Fix grammar** and **Make a list**. The result waits beside the note
+  until you replace the selection with it or add it below.
+- **Trash and history.** Deleted notes wait in the **Trash** for 30 days, and
+  **History** keeps earlier versions of each note, so a slip or an AI change
+  can always be undone.
 - **Ask your notes.** Ask a question in plain words and get a short answer
   taken from your notes. Every claim links to the exact line it came from. If
-  your notes don't say, Pithpad tells you so instead of guessing.
+  your notes don't say, Pithpad tells you so instead of guessing. Earlier
+  questions stay on the page, and a conversation can be saved as a note.
 - **Many languages.** Switch to the multilingual search model to search in
   about 100 languages.
 - **Works on an ordinary laptop.** The AI runs on the processor (CPU). You
@@ -174,15 +181,17 @@ memory.
 Yes. It needs the internet only to download models.
 
 **Can the AI be wrong?**
-Yes. Small models sometimes get a detail wrong. That's why summaries are drafts
-you accept or discard, and answers show their sources so you can check them.
+Yes. Small models sometimes get a detail wrong. That's why summaries and
+rewrites are drafts you accept or discard, answers show their sources so you
+can check them, and History keeps the note as it was before an AI change.
 
 **Where can I see how much space it uses, or free it up?**
 In **Models & settings → Storage**. **Delete models** removes the downloaded
 models and never touches your notes.
 
 **Windows or Mac?**
-Not yet. This release is for Linux only.
+Yes. Each release has a Windows installer and a Mac app (`.dmg`); see
+[Install](#install).
 
 **Found a problem?**
 [Open an issue](https://github.com/pithpad/pithpad/issues).

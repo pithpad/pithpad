@@ -66,6 +66,23 @@ CREATE TABLE note_chunks (
     PRIMARY KEY (note_id, ix)
 ) WITHOUT ROWID;
 "#,
+    // Trash and history. A deleted note keeps its row with `deleted_at` set
+    // until it is deleted for good; `note_versions` holds earlier states of
+    // a note (see `history.rs`).
+    r#"
+ALTER TABLE notes ADD COLUMN deleted_at INTEGER;
+CREATE INDEX notes_deleted ON notes(deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE TABLE note_versions (
+    id       INTEGER PRIMARY KEY,
+    note_id  INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    title    TEXT    NOT NULL,
+    body     TEXT    NOT NULL,
+    tags     TEXT    NOT NULL DEFAULT '',
+    saved_at INTEGER NOT NULL,
+    reason   TEXT    NOT NULL DEFAULT 'edit'
+);
+CREATE INDEX note_versions_note ON note_versions(note_id, saved_at DESC);
+"#,
 ];
 
 const PREVIEW_CHARS: usize = 140;
@@ -129,7 +146,8 @@ impl Store {
         let note = self
             .conn
             .query_row(
-                "SELECT id, title, body, pinned, created_at, updated_at FROM notes WHERE id = ?1",
+                "SELECT id, title, body, pinned, created_at, updated_at, deleted_at
+                 FROM notes WHERE id = ?1",
                 [id],
                 |r| {
                     Ok(Note {
@@ -140,6 +158,7 @@ impl Store {
                         pinned: r.get(3)?,
                         created_at: r.get(4)?,
                         updated_at: r.get(5)?,
+                        deleted_at: r.get(6)?,
                     })
                 },
             )
@@ -155,6 +174,9 @@ impl Store {
     /// something actually changed, so a no-op autosave keeps the list order.
     pub fn update_note(&mut self, id: i64, update: NoteUpdate) -> Result<Note> {
         let current = self.get_note(id)?;
+        if current.deleted_at.is_some() {
+            return Err(Error::InTrash(id));
+        }
         let title = update.title.unwrap_or_else(|| current.title.clone());
         let body = update.body.unwrap_or_else(|| current.body.clone());
         let pinned = update.pinned.unwrap_or(current.pinned);
@@ -172,6 +194,7 @@ impl Store {
 
         let tx = self.conn.transaction()?;
         if content_changed || tags_changed {
+            crate::history::keep_version(&tx, &current, "edit", false)?;
             tx.execute(
                 "UPDATE notes SET title = ?2, body = ?3, pinned = ?4, updated_at = ?5 WHERE id = ?1",
                 params![id, title, body, pinned, now_ms().max(current.updated_at + 1)],
@@ -190,6 +213,8 @@ impl Store {
         self.get_note(id)
     }
 
+    /// Deletes the note for good, with its tags, vectors and history. The
+    /// app moves notes to the trash first ([`Store::trash_note`]).
     pub fn delete_note(&mut self, id: i64) -> Result<()> {
         match self.conn.execute("DELETE FROM notes WHERE id = ?1", [id])? {
             0 => Err(Error::NotFound(id)),
@@ -208,8 +233,9 @@ impl Store {
             "SELECT n.id, n.title, substr(n.body, 1, 600), n.pinned, n.updated_at,
                     (SELECT group_concat(tag, ' ') FROM note_tags WHERE note_id = n.id)
              FROM notes n
-             WHERE ?1 IS NULL OR EXISTS
-                   (SELECT 1 FROM note_tags t WHERE t.note_id = n.id AND t.tag = ?1)
+             WHERE n.deleted_at IS NULL
+               AND (?1 IS NULL OR EXISTS
+                    (SELECT 1 FROM note_tags t WHERE t.note_id = n.id AND t.tag = ?1))
              ORDER BY n.pinned DESC, n.updated_at DESC, n.id DESC",
         )?;
         let rows = stmt.query_map([tag], summary_from_row)?;
@@ -231,7 +257,7 @@ impl Store {
                     snippet(notes_fts, 1, ?3, ?4, '…', 24),
                     -bm25(notes_fts, 5.0, 1.0)
              FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid
-             WHERE notes_fts MATCH ?1
+             WHERE notes_fts MATCH ?1 AND n.deleted_at IS NULL
                AND (?5 IS NULL OR EXISTS
                     (SELECT 1 FROM note_tags t WHERE t.note_id = n.id AND t.tag = ?5))
              ORDER BY bm25(notes_fts, 5.0, 1.0)
@@ -253,7 +279,8 @@ impl Store {
     /// Every tag in use, with how many notes carry it, most used first.
     pub fn list_tags(&self) -> Result<Vec<TagCount>> {
         let mut stmt = self.conn.prepare(
-            "SELECT tag, count(*) AS c FROM note_tags GROUP BY tag ORDER BY c DESC, tag",
+            "SELECT t.tag, count(*) AS c FROM note_tags t JOIN notes n ON n.id = t.note_id
+             WHERE n.deleted_at IS NULL GROUP BY t.tag ORDER BY c DESC, t.tag",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok(TagCount {
@@ -265,9 +292,11 @@ impl Store {
     }
 
     pub fn count_notes(&self) -> Result<i64> {
-        Ok(self
-            .conn
-            .query_row("SELECT count(*) FROM notes", [], |r| r.get(0))?)
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM notes WHERE deleted_at IS NULL",
+            [],
+            |r| r.get(0),
+        )?)
     }
 
     fn tags_of(&self, id: i64) -> Result<Vec<String>> {
@@ -331,7 +360,7 @@ pub(crate) fn preview(body: &str) -> String {
     out
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
