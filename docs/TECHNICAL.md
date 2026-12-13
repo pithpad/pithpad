@@ -254,9 +254,18 @@ Every push to `main` is released automatically
    `src-tauri/tauri.conf.json`, `Cargo.lock` and the installer names in the
    README and this file.
 2. The workflow commits that as "Release vX.Y.Z", tags it and pushes both.
-3. `release.yml` runs the tests, builds the `.deb` and AppImage on Ubuntu
-   22.04 (so the AppImage also runs on older systems), and publishes a
-   release with both files and `SHA256SUMS`.
+3. `release.yml` runs the tests and builds the installers on three GitHub
+   machines at once, then publishes them together with `SHA256SUMS`:
+   - Linux (Ubuntu 22.04, so the AppImage also runs on older systems):
+     `.deb` and `.AppImage`;
+   - Windows: `_x64-setup.exe` (NSIS, installs per user) and `.msi`;
+   - macOS: `_universal.dmg`, one app for Apple Silicon and Intel.
+
+   The installers are not code-signed. The macOS app has an ad-hoc
+   signature (`signingIdentity: "-"`), which Apple Silicon needs to run it
+   at all; Gatekeeper still asks the first time. Signing for real needs an
+   Apple Developer ID (signing and notarization) and a Windows code-signing
+   certificate, added as repository secrets.
 
 Pull before you push again: the version commit lands on `main` after yours.
 
@@ -271,6 +280,9 @@ Pull before you push again: the version commit lands on `main` after yours.
   push origin vX.Y.Z`) still builds and publishes that tag; set the same
   version in `Cargo.toml` and `tauri.conf.json` first. A tag with a suffix,
   such as `v1.0.0-rc.1`, is published as a pre-release.
+- **Try a build without releasing:** Actions → Release → Run workflow,
+  with no tag. The installers are attached to the run, nothing is
+  published.
 - **Run it again:** Actions → Auto release → Run workflow releases the
   current `main` as the next version. Re-running `release.yml` for an
   existing tag replaces its files and keeps the notes.

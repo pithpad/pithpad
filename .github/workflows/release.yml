@@ -1,23 +1,39 @@
-# Pushing a version tag (v0.3.0, v1.0.0-rc.1, ...) builds the Linux
-# installers and publishes them as a GitHub release.
+# Builds the installers for Linux, Windows and macOS, then publishes them
+# together as one GitHub release with a SHA256SUMS file.
 #
-#   1. Set the same version in Cargo.toml and src-tauri/tauri.conf.json.
-#   2. Optionally write docs/release-notes/vX.Y.Z.md (otherwise the notes are
-#      generated from the commits since the last release).
-#   3. git tag -a vX.Y.Z -m "Pithpad X.Y.Z" && git push origin vX.Y.Z
+# Starts when:
+# - a version tag is pushed (v0.3.0, v1.0.0-rc.1, ...);
+# - auto-release.yml calls it after tagging the next version;
+# - someone runs it from the Actions tab. That only builds (the installers
+#   are attached to the run) unless "publish" is ticked and a tag is given.
+#
+# The installers are not code-signed. Windows SmartScreen and macOS
+# Gatekeeper warn the first time; the README says how to open them.
 name: Release
 
 on:
   push:
     tags: ["v*"]
-  # Called by auto-release.yml after it tags a new version (a tag pushed
-  # from a workflow doesn't start other workflows by itself).
   workflow_call:
     inputs:
       tag:
         description: The tag to build and publish, such as v0.3.3
         required: true
         type: string
+      publish:
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build (empty = the branch you picked, build only)
+        required: false
+        type: string
+        default: ""
+      publish:
+        description: Publish a release for the tag
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -26,38 +42,83 @@ concurrency:
   group: release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
+env:
+  TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+  TAURI_CLI: "@tauri-apps/cli@2.13.1"
+
 jobs:
-  linux:
-    # The oldest supported runner, so the AppImage runs on older systems too.
+  version:
     runs-on: ubuntu-22.04
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      ref: ${{ steps.v.outputs.ref }}
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ env.TAG || github.ref }}
 
-      - name: Tag matches the app version
+      - name: Version (and that it matches the tag)
+        id: v
         run: |
-          want="${TAG#v}"
           cargo_v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           tauri_v=$(sed -n 's/^ *"version": "\(.*\)",*/\1/p' src-tauri/tauri.conf.json | head -1)
-          echo "tag $want, Cargo.toml $cargo_v, tauri.conf.json $tauri_v"
-          if [ "$want" != "$cargo_v" ] || [ "$want" != "$tauri_v" ]; then
-            echo "::error::Tag $TAG does not match the version in Cargo.toml ($cargo_v) and tauri.conf.json ($tauri_v)."
+          echo "tag '${TAG}', Cargo.toml $cargo_v, tauri.conf.json $tauri_v"
+          if [ "$cargo_v" != "$tauri_v" ]; then
+            echo "::error::Cargo.toml ($cargo_v) and tauri.conf.json ($tauri_v) disagree."
             exit 1
           fi
-          echo "VERSION=$want" >> "$GITHUB_ENV"
+          if [ -n "$TAG" ] && [ "${TAG#v}" != "$cargo_v" ]; then
+            echo "::error::Tag $TAG does not match the app version $cargo_v."
+            exit 1
+          fi
+          echo "version=$cargo_v" >> "$GITHUB_OUTPUT"
+          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu, so the AppImage runs on older systems.
+          - os: ubuntu-22.04
+            name: linux
+            bundles: deb,appimage
+            target: ""
+          - os: windows-latest
+            name: windows
+            bundles: nsis,msi
+            target: ""
+          # One app for Apple Silicon and Intel Macs.
+          - os: macos-latest
+            name: macos
+            bundles: dmg
+            target: universal-apple-darwin
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.version.outputs.ref }}
 
       - name: System libraries for Tauri
+        if: matrix.name == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf file
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.name == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
 
       - uses: actions/setup-node@v5
         with:
@@ -67,15 +128,50 @@ jobs:
         run: cargo test --workspace
 
       - name: Build installers
-        # The prebuilt Tauri CLI from npm, the same version as the local one.
-        run: npx --yes @tauri-apps/cli@2.13.1 build --bundles deb,appimage
+        run: |
+          args=(build --bundles "${{ matrix.bundles }}")
+          if [ -n "${{ matrix.target }}" ]; then args+=(--target "${{ matrix.target }}"); fi
+          npx --yes "$TAURI_CLI" "${args[@]}"
 
       - name: Collect files
         run: |
           mkdir dist
-          cp target/release/bundle/deb/Pithpad_${VERSION}_amd64.deb dist/
-          cp target/release/bundle/appimage/Pithpad_${VERSION}_amd64.AppImage dist/
-          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          case "${{ matrix.name }}" in
+            linux)
+              cp target/release/bundle/deb/Pithpad_${VERSION}_amd64.deb dist/
+              cp target/release/bundle/appimage/Pithpad_${VERSION}_amd64.AppImage dist/ ;;
+            windows)
+              cp target/release/bundle/nsis/Pithpad_${VERSION}_x64-setup.exe dist/
+              cp target/release/bundle/msi/Pithpad_${VERSION}_x64_en-US.msi dist/ ;;
+            macos)
+              cp target/universal-apple-darwin/release/bundle/dmg/Pithpad_${VERSION}_universal.dmg dist/ ;;
+          esac
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pithpad-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build]
+    if: ${{ github.event_name == 'push' && inputs.publish != false || inputs.publish && inputs.tag != '' }}
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
 
       - name: Publish the release
         env:
@@ -90,7 +186,7 @@ jobs:
           # A tag with a suffix (v1.0.0-rc.1) is a pre-release.
           case "$VERSION" in *-*) args+=(--prerelease) ;; *) args+=(--latest) ;; esac
           if gh release view "$TAG" >/dev/null 2>&1; then
-            # Re-running for a tag: replace the files, keep the notes.
+            # Running again for a tag: replace the files, keep the notes.
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" "${args[@]}" dist/*

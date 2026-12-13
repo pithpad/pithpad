@@ -60,9 +60,37 @@
 
 ## Install
 
-Pithpad is for **Linux** on 64-bit Intel or AMD PCs with AVX2, which covers most
-computers from 2013 onward.
+Pithpad runs on **Windows 10 and 11**, **macOS 11 or newer** (Apple Silicon
+and Intel) and **Linux**. On Intel and AMD computers it needs a processor from
+2013 or later (with AVX2), which covers nearly all of them.
 Download it from the [latest release](https://github.com/pithpad/pithpad/releases/latest).
+
+### Windows
+
+Download `Pithpad_…_x64-setup.exe` and run it. Pithpad installs for your
+account only, without asking for administrator rights. (The `.msi` file
+is the same app, for IT departments.)
+
+Pithpad isn't code-signed yet, so the first time Windows shows **"Windows
+protected your PC"**. Click **More info**, then **Run anyway**.
+
+### macOS
+
+Download `Pithpad_…_universal.dmg`, open it and drag **Pithpad** into
+**Applications**.
+
+Pithpad isn't signed by Apple yet, so macOS won't open it with a double
+click the first time. In **Applications**, right-click (or Control-click)
+**Pithpad**, choose **Open**, then **Open** again. If macOS says the app is
+damaged, run this once in Terminal, then open it as usual:
+
+```sh
+xattr -cr /Applications/Pithpad.app
+```
+
+On a Mac, use ⌘ where this guide says Ctrl.
+
+### Linux
 
 **Ubuntu, Debian, Linux Mint, Pop!_OS:** download the `.deb` file, then run:
 
