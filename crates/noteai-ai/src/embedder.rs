@@ -9,6 +9,7 @@ use candle_transformers::models::bert::{BertModel, Config, DTYPE};
 use tokenizers::Tokenizer;
 
 use crate::chunking::sentence_chunks;
+use crate::download::{ModelKind, ModelSpec};
 use crate::error::{Error, Result};
 
 /// Word pieces in the whole-note chunk and in a query, not counting [CLS]
@@ -36,12 +37,21 @@ pub struct Embedder {
     sep: u32,
     pad: u32,
     dims: usize,
+    /// Tokens put before every query / document (e5's "query: ").
+    query_prefix: Vec<u32>,
+    passage_prefix: Vec<u32>,
 }
 
 impl Embedder {
-    /// Loads from the files of [`crate::MINILM`], in its `files` order:
-    /// config.json, tokenizer.json, model.safetensors.
-    pub fn load(files: &[impl AsRef<Path>]) -> Result<Self> {
+    /// Loads an embedding model (such as [`crate::MINILM`]) from its files,
+    /// in `spec.files` order: config.json, tokenizer.json, model.safetensors.
+    pub fn load(spec: &ModelSpec, files: &[impl AsRef<Path>]) -> Result<Self> {
+        let ModelKind::Embedding(es) = spec.kind else {
+            return Err(Error::BadModel(format!(
+                "{} is not an embedding model",
+                spec.name
+            )));
+        };
         let [config, tokenizer, weights] = files else {
             return Err(Error::BadModel(format!(
                 "expected 3 files, got {}",
@@ -69,8 +79,18 @@ impl Embedder {
                 .token_to_id(t)
                 .ok_or_else(|| Error::BadModel(format!("tokenizer has no {t} token")))
         };
-        let (cls, sep, pad) = (id("[CLS]")?, id("[SEP]")?, id("[PAD]")?);
+        let (cls, sep, pad) = (id(es.cls)?, id(es.sep)?, id(es.pad)?);
+        let prefix = |p: &str| -> Result<Vec<u32>> {
+            Ok(tokenizer
+                .encode(p, false)
+                .map_err(|e| Error::Tokenizer(e.to_string()))?
+                .get_ids()
+                .to_vec())
+        };
+        let (query_prefix, passage_prefix) = (prefix(es.query_prefix)?, prefix(es.passage_prefix)?);
         Ok(Self {
+            query_prefix,
+            passage_prefix,
             model,
             tokenizer,
             device,
@@ -91,7 +111,7 @@ impl Embedder {
         let enc = self.encode(text)?;
         let ids = &enc.get_ids()[..enc.len().min(WINDOW)];
         Ok(self
-            .forward(&[ids])?
+            .forward(&self.query_prefix, &[ids])?
             .pop()
             .unwrap_or_else(|| vec![0.0; self.dims]))
     }
@@ -112,14 +132,17 @@ impl Embedder {
         };
         let whole = 0..ids.len().min(WINDOW);
         let mut out = Vec::new();
-        if let Some(v) = self.forward(&[&ids[whole.clone()]])?.pop() {
+        if let Some(v) = self
+            .forward(&self.passage_prefix, &[&ids[whole.clone()]])?
+            .pop()
+        {
             out.push(chunk(&whole, v));
         }
         let sentences = sentence_chunks(text, offsets, MAX_SENTENCE_CHUNKS);
         if sentences.len() > 1 || sentences.first().is_some_and(|s| *s != whole) {
             // Sentences are short, so they batch with little padding.
             let batch: Vec<&[u32]> = sentences.iter().map(|r| &ids[r.clone()]).collect();
-            let vectors = self.forward(&batch)?;
+            let vectors = self.forward(&self.passage_prefix, &batch)?;
             out.extend(sentences.iter().zip(vectors).map(|(r, v)| chunk(r, v)));
         }
         Ok(out)
@@ -131,18 +154,21 @@ impl Embedder {
             .map_err(|e| Error::Tokenizer(e.to_string()))
     }
 
-    /// Runs a padded batch through BERT and returns one unit vector per row.
-    fn forward(&self, batch: &[&[u32]]) -> Result<Vec<Vec<f32>>> {
-        let len = batch.iter().map(|r| r.len()).max().unwrap_or(0) + 2;
+    /// Runs a padded batch through BERT, each row as
+    /// `[CLS] prefix row [SEP]`, and returns one unit vector per row.
+    fn forward(&self, prefix: &[u32], batch: &[&[u32]]) -> Result<Vec<Vec<f32>>> {
+        let extra = prefix.len() + 2;
+        let len = batch.iter().map(|r| r.len()).max().unwrap_or(0) + extra;
         let mut ids = Vec::with_capacity(batch.len() * len);
         let mut mask = Vec::with_capacity(batch.len() * len);
         for row in batch {
             ids.push(self.cls);
+            ids.extend_from_slice(prefix);
             ids.extend_from_slice(row);
             ids.push(self.sep);
-            ids.extend(std::iter::repeat_n(self.pad, len - row.len() - 2));
-            mask.extend(std::iter::repeat_n(1u32, row.len() + 2));
-            mask.extend(std::iter::repeat_n(0u32, len - row.len() - 2));
+            ids.extend(std::iter::repeat_n(self.pad, len - row.len() - extra));
+            mask.extend(std::iter::repeat_n(1u32, row.len() + extra));
+            mask.extend(std::iter::repeat_n(0u32, len - row.len() - extra));
         }
         let shape = (batch.len(), len);
         let ids = Tensor::from_vec(ids, shape, &self.device)?;

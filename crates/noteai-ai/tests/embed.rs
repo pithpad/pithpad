@@ -12,8 +12,8 @@ fn embedder() -> &'static Embedder {
     static E: OnceLock<Embedder> = OnceLock::new();
     E.get_or_init(|| {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-models");
-        let files = MINILM.download(&dir, |_, _| {}).expect("download model");
-        Embedder::load(&files).expect("load model")
+        let files = MINILM.download(&dir, |_, _| true).expect("download model");
+        Embedder::load(&MINILM, &files).expect("load model")
     })
 }
 
@@ -99,4 +99,36 @@ fn one_relevant_sentence_is_found_in_a_longer_note() {
         "best chunk: {}",
         &note[best.start..best.end]
     );
+}
+
+#[test]
+#[ignore]
+fn answers_cite_the_sentence_they_came_from() {
+    use noteai_ai::ask::cite;
+    let e = embedder();
+    let sources = [
+        "Notes stay in one local SQLite file. … Conflicts: last write wins per note for v1, and both copies are kept on a clash.",
+        "Tried both on the ThinkPad T480. candle builds into the binary, llama.cpp needs a sidecar.",
+    ];
+    let answer = "We decided that last write wins per note for v1. We chose candle because it builds into the binary. The moon is made of cheese.";
+    let spec = noteai_ai::MINILM.embed_spec().unwrap();
+    let c = cite(e, &spec, answer, &sources).unwrap();
+    let got: Vec<(&str, usize, &str)> = c
+        .iter()
+        .map(|c| {
+            (
+                &answer[c.answer.clone()],
+                c.source,
+                &sources[c.source][c.quote.clone()],
+            )
+        })
+        .collect();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert_eq!(got[0].1, 0);
+    assert!(got[0].2.starts_with("Conflicts"), "{got:?}");
+    assert_eq!(got[1].1, 1);
+    assert!(got[1].2.starts_with("candle builds"), "{got:?}");
+    assert!(cite(e, &spec, "Your notes don't say.", &sources)
+        .unwrap()
+        .is_empty());
 }

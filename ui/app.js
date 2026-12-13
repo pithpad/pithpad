@@ -40,6 +40,7 @@ const state = {
   searchTimer: 0,
   deleteArmed: false,
   writer: { state: "idle" },
+  downloads: {},    // model id -> latest model-download event
   job: null,        // { id, noteId, task, text } while the writing model works
 };
 
@@ -124,6 +125,7 @@ async function refreshTags() {
 }
 
 function setTag(tag) {
+  window.showView?.("notes");
   state.tag = tag;
   refreshTags();
   refreshList();
@@ -261,7 +263,7 @@ function showAiStatus(st) {
     }
     case "ready": {
       el.aiText.textContent = "Search by meaning ready";
-      el.aiDetail.textContent = `MiniLM · ${st.total} ${st.total === 1 ? "note" : "notes"} indexed`;
+      el.aiDetail.textContent = `${st.model} · ${st.total} ${st.total === 1 ? "note" : "notes"} indexed`;
       break;
     }
     case "error": {
@@ -271,6 +273,7 @@ function showAiStatus(st) {
     }
     default: el.aiText.textContent = "Starting search model…";
   }
+  window.onAiStatusForPages?.(st);
   // When the index catches up, results and related notes can change.
   if (st.state === "ready" && (before.state !== "ready" || before.indexed !== st.indexed || before.total !== st.total)) {
     if (state.query.trim()) refreshList();
@@ -281,21 +284,40 @@ function showAiStatus(st) {
 // ---------- writing model ----------
 
 const TASK_LABEL = { summary: "Summarize", title: "Suggest title", tags: "Suggest tags" };
-const MODEL_NAME = "Qwen2.5-0.5B";
 
 function showWriterStatus(st) {
   state.writer = st;
-  el.wGet.hidden = st.state !== "missing";
-  el.wProgress.hidden = st.state !== "downloading";
-  el.wActions.hidden = st.state === "missing" || st.state === "downloading";
-  if (st.state === "downloading") {
-    el.wBar.style.width = `${Math.min(100, (st.done / st.total) * 100)}%`;
-    el.wProgressText.textContent = `Downloading ${mb(st.done)} of ${mb(st.total)} MB · once only`;
+  const missing = st.state === "missing";
+  const dl = missing ? state.downloads[st.id] : null;
+  const downloading = Boolean(dl && (dl.state === "downloading" || dl.state === "queued"));
+  el.wGet.hidden = !missing || downloading;
+  el.wProgress.hidden = !downloading;
+  el.wActions.hidden = missing;
+  if (missing) {
+    el.wDownload.textContent = `Download ${st.model} · ${mb(st.bytes)} MB`;
+    el.wDownload.dataset.id = st.id;
+  }
+  if (downloading) {
+    const pct = dl.total ? Math.min(100, (dl.done / dl.total) * 100) : 0;
+    el.wBar.style.width = `${pct}%`;
+    el.wProgressText.textContent = dl.total
+      ? `Downloading ${st.model}: ${mb(dl.done)} of ${mb(dl.total)} MB · once only`
+      : `Starting the download of ${st.model}…`;
   }
   el.wError.hidden = st.state !== "error";
   if (st.state === "error") el.wError.textContent = st.message;
-  if (st.state === "loading" && state.job) setDraftMeta("Loading the model…");
+  if (st.state === "loading" && state.job) setDraftMeta(`Loading ${st.model}…`);
   renderWriterButtons();
+  window.onWriterStatusForPages?.(st);
+}
+
+/** Progress of model downloads, from the `model-download` event. */
+function onModelDownload(ev) {
+  if (ev.state === "done" || ev.state === "cancelled") delete state.downloads[ev.id];
+  else state.downloads[ev.id] = ev;
+  if (ev.state === "error") toast(ev.message);
+  showWriterStatus(state.writer);
+  window.onModelDownloadForPages?.(ev);
 }
 
 function renderWriterButtons() {
@@ -343,6 +365,7 @@ async function runTask(task) {
 }
 
 function onWriterOutput(out) {
+  if (window.onAskOutput?.(out)) return; // a question, not a note job
   const job = state.job;
   if (!job || (job.id != null && out.job !== job.id)) return;
   if (out.kind === "text") {
@@ -376,7 +399,7 @@ function draftButton(label, onClick) {
 
 function showDraft(out) {
   const speed = out.seconds > 0 ? ` in ${out.seconds.toFixed(1)} s` : "";
-  const notes = [`Draft by ${MODEL_NAME}${speed}`];
+  const notes = [`Draft by ${out.model}${speed}`];
   if (out.stopped) notes.push("stopped early");
   if (out.truncated) notes.push("read the first part of the note only");
   notes.push("check it before keeping");
@@ -386,7 +409,7 @@ function showDraft(out) {
 
   if (!out.text.trim()) {
     el.draftText.textContent = "";
-    setDraftMeta(`${MODEL_NAME} had nothing to suggest for this note.`);
+    setDraftMeta(`${out.model} had nothing to suggest for this note.`);
     return;
   }
   if (out.task === "summary") {
@@ -567,6 +590,7 @@ async function onDelete() {
 // ---------- search ----------
 
 function onSearchInput() {
+  window.showView?.("notes");
   clearTimeout(state.searchTimer);
   state.searchTimer = setTimeout(() => {
     state.query = el.search.value;
@@ -593,8 +617,10 @@ el.search.addEventListener("input", onSearchInput);
 for (const b of el.modes.querySelectorAll("button")) b.addEventListener("click", () => setMode(b.dataset.mode));
 for (const b of el.wActions.querySelectorAll("button")) b.addEventListener("click", () => runTask(b.dataset.task));
 el.wDownload.addEventListener("click", () => {
-  showWriterStatus({ state: "downloading", done: 0, total: 491e6 });
-  invoke("writer_download").catch((err) => toast(`Couldn't download: ${err}`));
+  const id = el.wDownload.dataset.id;
+  state.downloads[id] = { state: "queued", id };
+  showWriterStatus(state.writer);
+  invoke("model_download", { id }).catch((err) => toast(`Couldn't download: ${err}`));
 });
 el.aiRetry.addEventListener("click", () => {
   showAiStatus({ state: "starting" });
@@ -623,6 +649,7 @@ setInterval(updateFooter, 60000);
       listen("ai-status", (e) => showAiStatus(e.payload)),
       listen("writer-status", (e) => showWriterStatus(e.payload)),
       listen("writer-output", (e) => onWriterOutput(e.payload)),
+      listen("model-download", (e) => onModelDownload(e.payload)),
     ]);
   } catch { /* status is polled below */ }
   pollAiStatus();

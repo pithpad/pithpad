@@ -99,6 +99,18 @@ pub struct RelatedNote {
     pub similarity: f32,
 }
 
+/// A note handed to the writing model to answer a question, with the
+/// passages of it that matched.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AskSource {
+    pub note: NoteSummary,
+    /// The note's best-matching sentences, in reading order, joined by " … ";
+    /// the whole note when it is short.
+    pub excerpt: String,
+    /// Best chunk similarity, when found by meaning.
+    pub similarity: Option<f32>,
+}
+
 /// How much of the vault is indexed for search by meaning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexStatus {

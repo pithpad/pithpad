@@ -1,17 +1,20 @@
 //! Fetches model files from Hugging Face once, into the app's own folder.
 //! After that, everything loads from disk and works offline.
+//!
+//! Files land where the `huggingface_hub` cache would put them for a pinned
+//! commit, `models--{org}--{name}/snapshots/{commit}/{file}`, so files the
+//! app downloaded with earlier versions are still found. A download goes to
+//! a `.part` file first, can be cancelled, and resumes where it stopped.
 
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-
-use hf_hub::api::sync::ApiBuilder;
-use hf_hub::api::Progress;
-use hf_hub::{Cache, Repo, RepoType};
+use std::time::Duration;
 
 use crate::error::{Error, Result};
 
 /// One file of a model, from a repo pinned to a commit so every install
 /// gets exactly the same bytes.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModelFile {
     pub repo: &'static str,
     pub revision: &'static str,
@@ -19,22 +22,73 @@ pub struct ModelFile {
 }
 
 impl ModelFile {
-    fn repo(&self) -> Repo {
-        Repo::with_revision(self.repo.into(), RepoType::Model, self.revision.into())
+    /// Where this file lives under `models_dir`.
+    pub fn path(&self, models_dir: &Path) -> PathBuf {
+        models_dir
+            .join(format!("models--{}", self.repo.replace('/', "--")))
+            .join("snapshots")
+            .join(self.revision)
+            .join(self.name)
+    }
+
+    fn url(&self) -> String {
+        format!(
+            "https://huggingface.co/{}/resolve/{}/{}",
+            self.repo, self.revision, self.name
+        )
     }
 }
 
+/// How a model's files are run.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ModelKind {
+    /// A BERT sentence embedder. Files: config.json, tokenizer.json,
+    /// model.safetensors.
+    Embedding(EmbedSpec),
+    /// A Qwen2 chat model in GGUF form. Files: the .gguf, tokenizer.json.
+    QwenGguf,
+}
+
+/// What differs between embedding models.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EmbedSpec {
+    /// Text put before a query / a note, for models trained with them.
+    pub query_prefix: &'static str,
+    pub passage_prefix: &'static str,
+    /// Start, end and padding tokens.
+    pub cls: &'static str,
+    pub sep: &'static str,
+    pub pad: &'static str,
+    /// Meaning matches below this cosine similarity are noise. Measured per
+    /// model with examples/similarity.rs: each spreads its scores
+    /// differently.
+    pub min_similarity: f32,
+    /// The cut-off for "close in meaning" (note to note, compared through
+    /// each note's average vector).
+    pub related_similarity: f32,
+    /// An answer sentence cites a source sentence when their similarity is
+    /// at least `cite_floor`, and either at least `cite_similarity` or
+    /// backed by two shared content words. Similarity alone can't tell a
+    /// paraphrase from a different fact on the same topic (measured with
+    /// examples/similarity.rs).
+    pub cite_similarity: f32,
+    pub cite_floor: f32,
+}
+
 /// A model the app can download and run.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModelSpec {
     /// Stable id; for embeddings it is stored with each vector, so a model
     /// change re-indexes.
     pub id: &'static str,
     /// Short name for people.
     pub name: &'static str,
+    /// One line on what it is good for.
+    pub about: &'static str,
     pub files: &'static [ModelFile],
-    /// Total download size, for the progress bar.
+    /// Total download size in bytes.
     pub approx_bytes: u64,
+    pub kind: ModelKind,
 }
 
 const MINILM_REPO: &str = "sentence-transformers/all-MiniLM-L6-v2";
@@ -45,7 +99,8 @@ const MINILM_REV: &str = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41";
 pub const MINILM: ModelSpec = ModelSpec {
     // Bump the suffix when chunking changes, so old vectors are rebuilt.
     id: "all-MiniLM-L6-v2@1110a24/s1",
-    name: "MiniLM",
+    name: "all-MiniLM-L6-v2",
+    about: "English. Small and quick.",
     files: &[
         ModelFile {
             repo: MINILM_REPO,
@@ -64,6 +119,64 @@ pub const MINILM: ModelSpec = ModelSpec {
         },
     ],
     approx_bytes: 91_000_000,
+    kind: ModelKind::Embedding(EmbedSpec {
+        query_prefix: "",
+        passage_prefix: "",
+        cls: "[CLS]",
+        sep: "[SEP]",
+        pad: "[PAD]",
+        // Related 0.30-0.47, unrelated -0.06-0.00.
+        min_similarity: 0.25,
+        // Related notes 0.23-0.57, unrelated -0.06-0.13.
+        related_similarity: 0.25,
+        // Same fact 0.57-0.94; different facts on the same topic up to 0.50.
+        cite_similarity: 0.6,
+        cite_floor: 0.45,
+    }),
+};
+
+const E5_REPO: &str = "intfloat/multilingual-e5-small";
+const E5_REV: &str = "614241f622f53c4eeff9890bdc4f31cfecc418b3";
+
+/// intfloat/multilingual-e5-small: 384 dimensions, about 100 languages.
+pub const E5_SMALL: ModelSpec = ModelSpec {
+    id: "multilingual-e5-small@614241f/s1",
+    name: "multilingual-e5-small",
+    about: "About 100 languages. Slower to index.",
+    files: &[
+        ModelFile {
+            repo: E5_REPO,
+            revision: E5_REV,
+            name: "config.json",
+        },
+        ModelFile {
+            repo: E5_REPO,
+            revision: E5_REV,
+            name: "tokenizer.json",
+        },
+        ModelFile {
+            repo: E5_REPO,
+            revision: E5_REV,
+            name: "model.safetensors",
+        },
+    ],
+    approx_bytes: 487_724_985,
+    kind: ModelKind::Embedding(EmbedSpec {
+        query_prefix: "query: ",
+        passage_prefix: "passage: ",
+        cls: "<s>",
+        sep: "</s>",
+        pad: "<pad>",
+        // e5 scores everything high: related 0.81-0.87, unrelated 0.71-0.78.
+        min_similarity: 0.80,
+        // Note to note it barely separates: related 0.80-0.87, unrelated
+        // 0.74-0.83 (whole notes); average vectors score ~0.03 higher. So
+        // only clearly related notes are shown.
+        related_similarity: 0.88,
+        // Same fact 0.85-0.97; different facts on the same topic up to 0.90.
+        cite_similarity: 0.93,
+        cite_floor: 0.83,
+    }),
 };
 
 /// Qwen2.5-0.5B-Instruct, 4-bit (Q4_K_M) GGUF: a small instruction-following
@@ -72,6 +185,7 @@ pub const MINILM: ModelSpec = ModelSpec {
 pub const QWEN25_05B: ModelSpec = ModelSpec {
     id: "qwen2.5-0.5b-instruct-q4_k_m@9217f5d",
     name: "Qwen2.5-0.5B",
+    about: "The default. Quick, and good enough for most notes.",
     files: &[
         ModelFile {
             repo: "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
@@ -85,81 +199,243 @@ pub const QWEN25_05B: ModelSpec = ModelSpec {
         },
     ],
     approx_bytes: 498_431_677,
+    kind: ModelKind::QwenGguf,
 };
+
+/// Qwen2.5-1.5B-Instruct, 4-bit: fuller summaries and better titles,
+/// about two thirds the speed of the 0.5B.
+pub const QWEN25_15B: ModelSpec = ModelSpec {
+    id: "qwen2.5-1.5b-instruct-q4_k_m@91cad51",
+    name: "Qwen2.5-1.5B",
+    about: "Fuller summaries and better titles, at about two thirds of the speed.",
+    files: &[
+        ModelFile {
+            repo: "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+            revision: "91cad51170dc346986eccefdc2dd33a9da36ead9",
+            name: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        },
+        ModelFile {
+            repo: "Qwen/Qwen2.5-1.5B-Instruct",
+            revision: "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+            name: "tokenizer.json",
+        },
+    ],
+    approx_bytes: 1_124_352_381,
+    kind: ModelKind::QwenGguf,
+};
+
+/// Writing models offered in settings, smallest first.
+///
+/// SmolLM2-135M was tried and dropped: its titles were sentence fragments
+/// and its answers invented facts (see examples/ask.rs and prompts.rs).
+pub const WRITING_MODELS: &[ModelSpec] = &[QWEN25_05B, QWEN25_15B];
+/// Search (embedding) models offered in settings.
+pub const SEARCH_MODELS: &[ModelSpec] = &[MINILM, E5_SMALL];
+
+/// Finds a model by id among both lists.
+pub fn model_by_id(id: &str) -> Option<ModelSpec> {
+    WRITING_MODELS
+        .iter()
+        .chain(SEARCH_MODELS)
+        .find(|m| m.id == id)
+        .copied()
+}
 
 impl ModelSpec {
     /// Local paths of all files, if every one is already downloaded.
     pub fn local_files(&self, models_dir: &Path) -> Option<Vec<PathBuf>> {
-        let cache = Cache::new(models_dir.to_path_buf());
         self.files
             .iter()
-            .map(|f| cache.repo(f.repo()).get(f.name))
+            .map(|f| Some(f.path(models_dir)).filter(|p| p.is_file()))
             .collect()
+    }
+
+    /// The embedding settings, for embedding models.
+    pub fn embed_spec(&self) -> Option<EmbedSpec> {
+        match self.kind {
+            ModelKind::Embedding(e) => Some(e),
+            _ => None,
+        }
+    }
+
+    /// Bytes this model's files take on disk, finished or partial.
+    pub fn size_on_disk(&self, models_dir: &Path) -> u64 {
+        self.files
+            .iter()
+            .map(|f| {
+                let p = f.path(models_dir);
+                let len = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
+                len(&p) + len(&part_path(&p))
+            })
+            .sum()
+    }
+
+    /// Deletes this model's files (and partial downloads).
+    pub fn delete(&self, models_dir: &Path) -> Result<()> {
+        for f in self.files {
+            let p = f.path(models_dir);
+            // Older downloads are links into the hub cache's blobs folder:
+            // remove what the link points at too, or the space stays used.
+            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) {
+                if let Ok(target) = std::fs::canonicalize(&p) {
+                    std::fs::remove_file(target)?;
+                }
+            }
+            for p in [part_path(&p), p] {
+                match std::fs::remove_file(&p) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Downloads whatever is missing and returns the local paths, in the
     /// order of [`ModelSpec::files`]. `on_progress(done, total)` is called
-    /// as bytes arrive.
+    /// as bytes arrive; returning `false` from it cancels the download (the
+    /// error is then [`Error::Cancelled`] and the partial file is kept, so
+    /// the next attempt resumes).
     pub fn download(
         &self,
         models_dir: &Path,
-        mut on_progress: impl FnMut(u64, u64),
+        mut on_progress: impl FnMut(u64, u64) -> bool,
     ) -> Result<Vec<PathBuf>> {
-        std::fs::create_dir_all(models_dir)?;
-        let api = ApiBuilder::new()
-            .with_cache_dir(models_dir.to_path_buf())
-            .with_progress(false)
-            .build()
-            .map_err(|e| Error::Download {
-                file: self.name.into(),
-                message: e.to_string(),
-            })?;
-        let cache = Cache::new(models_dir.to_path_buf());
-
-        let mut done = 0u64;
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(15))
+            .timeout_read(Duration::from_secs(60))
+            .user_agent(concat!("noteai/", env!("CARGO_PKG_VERSION")))
+            .build();
+        let total = self.approx_bytes;
+        let mut done_before = 0u64;
         let mut paths = Vec::with_capacity(self.files.len());
         for file in self.files {
-            if let Some(path) = cache.repo(file.repo()).get(file.name) {
-                done += std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                on_progress(done.min(self.approx_bytes), self.approx_bytes);
-                paths.push(path);
-                continue;
-            }
-            let progress = Reporter {
-                base: done,
-                seen: 0,
-                total: self.approx_bytes,
-                on_progress: &mut on_progress,
-            };
-            let path = api
-                .repo(file.repo())
-                .download_with_progress(file.name, progress)
-                .map_err(|e| Error::Download {
-                    file: file.name.into(),
-                    message: e.to_string(),
+            let path = file.path(models_dir);
+            if !path.is_file() {
+                fetch(&agent, file, &path, |got| {
+                    on_progress((done_before + got).min(total), total)
                 })?;
-            done += std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            }
+            done_before += std::fs::metadata(&path).map_or(0, |m| m.len());
+            if !on_progress(done_before.min(total), total) {
+                return Err(Error::Cancelled);
+            }
             paths.push(path);
         }
-        on_progress(self.approx_bytes, self.approx_bytes);
         Ok(paths)
     }
 }
 
-struct Reporter<'a, F: FnMut(u64, u64)> {
-    base: u64,
-    seen: u64,
-    total: u64,
-    on_progress: &'a mut F,
+fn part_path(p: &Path) -> PathBuf {
+    let mut name = p.file_name().unwrap_or_default().to_os_string();
+    name.push(".part");
+    p.with_file_name(name)
 }
 
-impl<F: FnMut(u64, u64)> Progress for Reporter<'_, F> {
-    fn init(&mut self, _size: usize, _filename: &str) {}
+/// Downloads one file to `dest` through `dest.part`, resuming a partial
+/// file. `on_bytes(bytes_so_far)` returns `false` to cancel.
+fn fetch(
+    agent: &ureq::Agent,
+    file: &ModelFile,
+    dest: &Path,
+    mut on_bytes: impl FnMut(u64) -> bool,
+) -> Result<()> {
+    let err = |message: String| Error::Download {
+        file: file.name.into(),
+        message,
+    };
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let part = part_path(dest);
+    let mut have = std::fs::metadata(&part).map_or(0, |m| m.len());
+    let mut req = agent.get(&file.url());
+    if have > 0 {
+        req = req.set("Range", &format!("bytes={have}-"));
+    }
+    let resp = match req.call() {
+        Ok(r) => r,
+        // The partial file is already complete (or bigger than the file).
+        Err(ureq::Error::Status(416, _)) if have > 0 => {
+            std::fs::rename(&part, dest)?;
+            return Ok(());
+        }
+        Err(e) => return Err(err(e.to_string())),
+    };
+    let resumed = resp.status() == 206;
+    if !resumed {
+        have = 0; // the server sent the whole file
+    }
+    let mut out = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(resumed)
+        .truncate(!resumed)
+        .open(&part)?;
+    let mut reader = resp.into_reader();
+    let mut buf = vec![0u8; 256 * 1024];
+    if !on_bytes(have) {
+        return Err(Error::Cancelled);
+    }
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| err(e.to_string()))?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n])?;
+        have += n as u64;
+        if !on_bytes(have) {
+            out.flush()?;
+            return Err(Error::Cancelled);
+        }
+    }
+    out.flush()?;
+    drop(out);
+    std::fs::rename(&part, dest)?;
+    Ok(())
+}
 
-    fn update(&mut self, size: usize) {
-        self.seen += size as u64;
-        (self.on_progress)((self.base + self.seen).min(self.total), self.total);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_match_the_hub_cache_layout() {
+        let f = ModelFile {
+            repo: "org/name",
+            revision: "abc",
+            name: "model.gguf",
+        };
+        assert_eq!(
+            f.path(Path::new("/m")),
+            PathBuf::from("/m/models--org--name/snapshots/abc/model.gguf")
+        );
+        assert_eq!(
+            part_path(&f.path(Path::new("/m"))).file_name().unwrap(),
+            "model.gguf.part"
+        );
     }
 
-    fn finish(&mut self) {}
+    #[test]
+    fn ids_are_unique_and_findable() {
+        let all: Vec<_> = WRITING_MODELS.iter().chain(SEARCH_MODELS).collect();
+        for (i, a) in all.iter().enumerate() {
+            assert!(all[i + 1..].iter().all(|b| b.id != a.id));
+            assert_eq!(model_by_id(a.id), Some(**a));
+        }
+    }
+
+    #[test]
+    fn missing_files_and_delete() {
+        let dir = std::env::temp_dir().join(format!("noteai-dl-{}", std::process::id()));
+        assert!(MINILM.local_files(&dir).is_none());
+        let p = MINILM.files[0].path(&dir);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, b"{}").unwrap();
+        std::fs::write(part_path(&MINILM.files[2].path(&dir)), b"12345").unwrap();
+        assert_eq!(MINILM.size_on_disk(&dir), 7);
+        MINILM.delete(&dir).unwrap();
+        assert_eq!(MINILM.size_on_disk(&dir), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

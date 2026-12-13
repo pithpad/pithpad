@@ -11,7 +11,7 @@ on the CPU inside the app (no Ollama, no server, no account).
 | M1 | Tauri app, SQLite notes, editor, tags, pinning, keyword search (FTS5) | done |
 | M2 | Embeddings with candle, background indexing, search by meaning, related notes | done |
 | M3 | Local LLM (Qwen2.5-0.5B): summaries, title and tag suggestions | done |
-| M4 | Ask your notes, model settings, packaging | |
+| M4 | Ask your notes, model settings, packaging | done |
 
 ## Layout
 
@@ -37,7 +37,7 @@ Then:
 ```sh
 cargo run -p noteai                              # start the app
 cargo test --workspace                           # fast tests, no model needed
-cargo test --release -p noteai-ai -- --ignored   # real-model tests (downloads ~580 MB once)
+cargo test --release -p noteai-ai -- --ignored   # real-model tests (downloads ~590 MB once)
 ```
 
 Notes are stored in `~/.local/share/dev.noteai.app/notes.db` on Linux.
@@ -63,21 +63,73 @@ part; keyword search still covers all of it.
 ## Writing with Qwen
 
 The "Write with Qwen" panel next to each note summarizes it, suggests a
-title, or suggests tags. It uses `Qwen/Qwen2.5-0.5B-Instruct` in 4-bit GGUF
-form (491 MB, pinned), downloaded only when you press **Download model**, and
-run in-process by candle's quantized Qwen2 code.
+title, or suggests tags.
 
 - Summaries stream in as they are written; **Stop** ends one early.
 - Nothing changes the note until you press *Add to top of note*, *Use this
-  title* or a suggested tag. Every draft is labelled as one: a 0.5B model
+  title* or a suggested tag. Every draft is labelled as one: a small model
   sometimes gets a detail wrong.
 - Suggested tags that are another form of a tag you already use ("meetings"
   for `#meeting`) become that tag.
-- The model leaves memory after 10 idle minutes and reloads in about a second.
 - Notes longer than about 1,200 tokens are read from the start only.
 
-Speed on an i7-12700H laptop (release build): about 1.3 s before the first
-word, then about 40 word pieces (tokens) a second.
+## Ask your notes
+
+Ask a question in plain words. NoteAI finds the four closest notes (keyword
+and meaning search together), hands their best-matching sentences to the
+writing model, and streams its answer. When the notes don't hold the answer
+it says "Your notes don't say."
+
+Citations are not written by the model: a 0.5B model asked to cite either
+copied the notes back or dropped the numbers. Instead, each sentence of the
+answer is matched afterwards, with the search model, to the source sentence
+it rests on. A sentence is cited only when the two are close in meaning *and*
+either very close or share at least two content words, so a citation always
+points at a line that really says it; a sentence with no support gets no
+number. The quoted lines are highlighted in the Sources column. Answers can
+be saved as a note (tagged `#answer`) with their sources listed.
+
+## Models & settings
+
+Models download only when you ask for one (the search model fetches itself on
+first start), with progress, **Cancel**, and resume from where it stopped.
+All revisions are pinned to one commit.
+
+| Model | Use | Download | Notes |
+|---|---|---|---|
+| all-MiniLM-L6-v2 | search (default) | 91 MB | English |
+| multilingual-e5-small | search | 488 MB | ~100 languages; re-indexes once when chosen |
+| Qwen2.5-0.5B-Instruct (Q4_K_M) | writing (default) | 498 MB | quick |
+| Qwen2.5-1.5B-Instruct (Q4_K_M) | writing | 1.1 GB | fuller summaries and better titles, about two thirds of the speed |
+
+Also in settings: CPU threads (applies at the next start), loading the writing
+model at startup or on first use, freeing its memory after 10 idle minutes,
+the size of the models folder and the notes file, **Re-index notes**, and
+**Delete models** (notes are never touched). Settings live in
+`settings.json` next to `notes.db`.
+
+Each search model needs its own cut-offs, measured with
+`cargo run --release -p noteai-ai --example similarity <model-id>`:
+MiniLM spreads scores widely (unrelated near 0, related 0.3 to 0.6), while e5
+packs everything into 0.7 to 0.9. With e5, "close in meaning" therefore only
+shows notes that are clearly related.
+
+SmolLM2-135M was tried as a third, quicker writing model and dropped: its
+titles were sentence fragments and its answers made things up
+(`examples/prompts.rs`, `examples/ask.rs`).
+
+### Speed
+
+Measured on an i7-12700H laptop, release build, 8 threads:
+
+| | Qwen2.5-0.5B | Qwen2.5-1.5B |
+|---|---|---|
+| Writing speed | about 30 tokens/s | about 22 tokens/s |
+| Answer to a question (reads ~220 tokens of notes) | 3 to 5 s | 2.5 to 5.5 s |
+| Summary of a short note | about 2 s | 2 to 8 s (longer summaries) |
+
+Reading the prompt takes 1 to 2.5 s and varies between runs. The settings
+page shows the speed last measured on your machine.
 
 ### Build notes
 
@@ -94,12 +146,16 @@ To look at the UI without building the app, open `ui/index.html` in a browser:
 it falls back to an in-memory stand-in for the Rust side (`ui/mock-backend.js`),
 with sample notes that are not saved.
 
-Installers (`.deb`, AppImage) come from the Tauri CLI:
+## Installers
 
 ```sh
 cargo install tauri-cli --version "^2" --locked
 cargo tauri build
 ```
+
+This writes `target/release/bundle/deb/NoteAI_0.1.0_amd64.deb` and
+`target/release/bundle/appimage/NoteAI_0.1.0_amd64.AppImage`. Models are not
+inside the installer; the app downloads the ones you pick.
 
 ## Shortcuts
 

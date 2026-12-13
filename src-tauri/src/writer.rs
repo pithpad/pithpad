@@ -1,10 +1,10 @@
-//! The writing model's worker: Qwen2.5-0.5B on its own thread. It runs one
-//! job at a time (summary, title or tags for a note) and streams the answer
-//! to the UI through the `writer-output` event.
+//! The writing model's worker, on its own thread. It runs one job at a time
+//! (a summary, title or tags for a note, or an answer to a question) and
+//! streams text to the UI through the `writer-output` event.
 //!
-//! The model is about 490 MB, so it is only downloaded when the person asks
-//! for it, loaded on first use, and dropped again after ten idle minutes so
-//! it does not sit in memory all day.
+//! The model is chosen in settings and only downloaded on request. It loads
+//! on first use (or at startup, if the person prefers) and, unless they
+//! turned it off, leaves memory again after ten idle minutes.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,35 +12,46 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use noteai_ai::ask::{self, Source};
 use noteai_ai::tasks::{self, NoteInput, Task};
-use noteai_ai::{Generator, ModelSpec, QWEN25_05B};
+use noteai_ai::{Generator, ModelSpec};
+use noteai_core::AskSource;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::ai::Ai;
+use crate::settings::{SettingsStore, Speed};
 use crate::AppState;
 
-pub const WRITE_MODEL: ModelSpec = QWEN25_05B;
 /// Free the model's memory after this long without a job.
 const IDLE_UNLOAD: Duration = Duration::from_secs(10 * 60);
+/// Notes read to answer a question, and characters quoted from each.
+const ASK_NOTES: usize = 4;
+const ASK_CHARS_PER_NOTE: usize = 600;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum WriterStatus {
-    /// Not downloaded; `bytes` is the download size.
+    /// The chosen model is not downloaded; `bytes` is its size.
     Missing {
+        model: String,
+        id: String,
         bytes: u64,
     },
-    Downloading {
-        done: u64,
-        total: u64,
+    /// Downloaded, not in memory; the next job loads it (a second or two).
+    Idle {
+        model: String,
     },
-    /// Downloaded, not in memory; the next job loads it (about a second).
-    Idle,
-    Loading,
+    Loading {
+        model: String,
+    },
     /// In memory, waiting for a job.
-    Ready,
+    Ready {
+        model: String,
+    },
     /// Working on job `job`.
     Busy {
+        model: String,
         job: u64,
     },
     Error {
@@ -66,26 +77,48 @@ impl From<WriteTask> for Task {
     }
 }
 
+/// A citation as the UI needs it: which answer text rests on which quote.
+#[derive(Debug, Clone, Serialize)]
+pub struct CitationOut {
+    /// Byte range in the answer.
+    pub start: usize,
+    pub end: usize,
+    /// Index into the sources (0-based).
+    pub source: usize,
+    /// Byte range in that source's excerpt.
+    pub quote_start: usize,
+    pub quote_end: usize,
+}
+
 /// One message on the `writer-output` event.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum WriterOutput {
-    /// More text of a streaming answer (summaries only).
+    /// More text of a streaming answer.
     Text {
         job: u64,
         text: String,
     },
+    /// The notes an answer will be drawn from, sent before the answer.
+    Sources {
+        job: u64,
+        sources: Vec<AskSource>,
+        total_notes: i64,
+    },
     Done {
         job: u64,
-        note_id: i64,
-        task: WriteTask,
+        /// The note worked on (none for questions).
+        note_id: Option<i64>,
+        task: Option<WriteTask>,
         text: String,
         tags: Vec<String>,
+        citations: Vec<CitationOut>,
         /// Only the start of a long note was read.
         truncated: bool,
         stopped: bool,
         tokens: usize,
         seconds: f64,
+        model: String,
     },
     Error {
         job: u64,
@@ -94,12 +127,25 @@ pub enum WriterOutput {
 }
 
 enum Msg {
-    Download,
     Run {
         job: u64,
         note_id: i64,
         task: WriteTask,
     },
+    Ask {
+        job: u64,
+        question: String,
+    },
+    /// The chosen model or its files changed: recheck, maybe reload.
+    Refresh,
+    /// Drop the model from memory now.
+    Unload,
+}
+
+/// The model in memory, with the spec it was loaded from.
+struct Loaded {
+    spec: ModelSpec,
+    generator: Generator,
 }
 
 pub struct Writer {
@@ -113,19 +159,15 @@ pub struct Writer {
 impl Writer {
     pub fn start(app: AppHandle, models_dir: PathBuf) -> Arc<Writer> {
         let (tx, rx) = channel();
-        let status = if WRITE_MODEL.local_files(&models_dir).is_some() {
-            WriterStatus::Idle
-        } else {
-            WriterStatus::Missing {
-                bytes: WRITE_MODEL.approx_bytes,
-            }
-        };
         let writer = Arc::new(Writer {
-            status: Mutex::new(status),
+            status: Mutex::new(WriterStatus::Error {
+                message: "starting".into(),
+            }),
             tx: Mutex::new(tx),
             next_job: AtomicU64::new(1),
             stop_upto: AtomicU64::new(0),
         });
+        writer.set_status(&app, resting_status(&app, &models_dir, None));
         let worker = Arc::clone(&writer);
         std::thread::Builder::new()
             .name("noteai-writer".into())
@@ -138,24 +180,43 @@ impl Writer {
         self.status
             .lock()
             .map(|s| s.clone())
-            .unwrap_or(WriterStatus::Idle)
+            .unwrap_or(WriterStatus::Error {
+                message: "unavailable".into(),
+            })
     }
 
-    pub fn download(&self) {
-        self.send(Msg::Download);
-    }
-
-    /// Queues a job and returns its id. A new job stops any earlier one.
+    /// Queues a note job and returns its id. A new job stops earlier ones.
     pub fn run_task(&self, note_id: i64, task: WriteTask) -> u64 {
-        let job = self.next_job.fetch_add(1, Ordering::SeqCst);
-        self.stop_upto.store(job - 1, Ordering::SeqCst);
+        let job = self.new_job();
         self.send(Msg::Run { job, note_id, task });
+        job
+    }
+
+    /// Queues a question and returns its job id.
+    pub fn ask(&self, question: String) -> u64 {
+        let job = self.new_job();
+        self.send(Msg::Ask { job, question });
         job
     }
 
     /// Stops job `job` (and anything queued before it).
     pub fn stop(&self, job: u64) {
         self.stop_upto.fetch_max(job, Ordering::SeqCst);
+    }
+
+    /// Model files appeared or the choice changed.
+    pub fn files_changed(&self, _app: &AppHandle) {
+        self.send(Msg::Refresh);
+    }
+
+    pub fn unload(&self) {
+        self.send(Msg::Unload);
+    }
+
+    fn new_job(&self) -> u64 {
+        let job = self.next_job.fetch_add(1, Ordering::SeqCst);
+        self.stop_upto.store(job - 1, Ordering::SeqCst);
+        job
     }
 
     fn stopped(&self, job: u64) -> bool {
@@ -179,84 +240,120 @@ impl Writer {
     }
 
     fn run(&self, app: &AppHandle, models_dir: &Path, rx: &Receiver<Msg>) {
-        let mut model: Option<Generator> = None;
+        let mut model: Option<Loaded> = None;
+        let settings = app.state::<SettingsStore>();
+        if !settings.get().load_on_first_use {
+            let _ = self.ensure_loaded(app, models_dir, &mut model);
+            self.rest(app, models_dir, &model);
+        }
         loop {
-            let msg = match rx.recv_timeout(IDLE_UNLOAD) {
+            let wait = if settings.get().free_when_idle {
+                IDLE_UNLOAD
+            } else {
+                Duration::MAX
+            };
+            let msg = match rx.recv_timeout(wait) {
                 Ok(m) => m,
-                Err(RecvTimeoutError::Timeout) => {
-                    if model.take().is_some() {
-                        self.set_status(app, WriterStatus::Idle);
-                    }
-                    continue;
-                }
+                Err(RecvTimeoutError::Timeout) => Msg::Unload,
                 Err(RecvTimeoutError::Disconnected) => return,
             };
             match msg {
-                Msg::Download => {
-                    if let Err(message) = self.files(app, models_dir) {
-                        self.set_status(app, WriterStatus::Error { message });
-                    } else if model.is_none() {
-                        self.set_status(app, WriterStatus::Idle);
+                Msg::Unload => model = None,
+                Msg::Refresh => {
+                    // A different model was chosen: let the old one go.
+                    if model
+                        .as_ref()
+                        .is_some_and(|m| m.spec.id != settings.get().writing_model)
+                    {
+                        model = None;
+                    }
+                    if model.is_none() && !settings.get().load_on_first_use {
+                        let _ = self.ensure_loaded(app, models_dir, &mut model);
                     }
                 }
                 Msg::Run { job, note_id, task } => {
                     if self.stopped(job) {
                         continue;
                     }
-                    let out = self.job(app, models_dir, &mut model, job, note_id, task);
-                    let out = out.unwrap_or_else(|message| WriterOutput::Error { job, message });
-                    let _ = app.emit("writer-output", out);
-                    let after = match (&model, self.status()) {
-                        (_, WriterStatus::Error { .. }) => None,
-                        (Some(_), _) => Some(WriterStatus::Ready),
-                        (None, _) => Some(WriterStatus::Idle),
-                    };
-                    if let Some(s) = after {
-                        self.set_status(app, s);
+                    let (out, speed) = self
+                        .note_job(app, models_dir, &mut model, job, note_id, task)
+                        .unwrap_or_else(|message| (WriterOutput::Error { job, message }, None));
+                    self.finish(app, out, speed);
+                }
+                Msg::Ask { job, question } => {
+                    if self.stopped(job) {
+                        continue;
                     }
+                    let (out, speed) = self
+                        .ask_job(app, models_dir, &mut model, job, &question)
+                        .unwrap_or_else(|message| (WriterOutput::Error { job, message }, None));
+                    self.finish(app, out, speed);
                 }
             }
+            self.rest(app, models_dir, &model);
         }
     }
 
-    /// Paths of the model files, downloading them if needed.
-    fn files(&self, app: &AppHandle, models_dir: &Path) -> Result<Vec<PathBuf>, String> {
-        if let Some(files) = WRITE_MODEL.local_files(models_dir) {
-            return Ok(files);
+    /// Sends a job's result and remembers the speed it ran at.
+    fn finish(&self, app: &AppHandle, out: WriterOutput, speed: Option<f64>) {
+        if let (WriterOutput::Done { model, .. }, Some(tps)) = (&out, speed) {
+            let speed = Speed {
+                model: model.clone(),
+                tokens_per_second: tps,
+                threads: std::env::var("RAYON_NUM_THREADS")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or_else(noteai_ai::default_threads),
+            };
+            let _ = app
+                .state::<SettingsStore>()
+                .update(|s| s.last_speed = Some(speed));
         }
-        let mut last_pct = u64::MAX;
-        WRITE_MODEL
-            .download(models_dir, |done, total| {
-                let pct = done * 100 / total.max(1);
-                if pct != last_pct {
-                    last_pct = pct;
-                    self.set_status(app, WriterStatus::Downloading { done, total });
-                }
-            })
-            .map_err(|e| format!("{e}. Check your internet connection and try again."))
+        let _ = app.emit("writer-output", out);
     }
 
-    fn job(
+    /// The status between jobs.
+    fn rest(&self, app: &AppHandle, models_dir: &Path, model: &Option<Loaded>) {
+        if matches!(self.status(), WriterStatus::Error { .. }) && model.is_none() {
+            // Keep a load error visible until something changes.
+            let fresh = resting_status(app, models_dir, None);
+            if matches!(fresh, WriterStatus::Missing { .. }) {
+                self.set_status(app, fresh);
+            }
+            return;
+        }
+        self.set_status(
+            app,
+            resting_status(app, models_dir, model.as_ref().map(|m| m.spec)),
+        );
+    }
+
+    /// Loads the chosen model unless it is already in memory.
+    fn ensure_loaded(
         &self,
         app: &AppHandle,
         models_dir: &Path,
-        model: &mut Option<Generator>,
-        job: u64,
-        note_id: i64,
-        task: WriteTask,
-    ) -> Result<WriterOutput, String> {
+        model: &mut Option<Loaded>,
+    ) -> Result<(), String> {
+        let spec = app.state::<SettingsStore>().get().writing_spec();
+        if model.as_ref().is_some_and(|m| m.spec.id != spec.id) {
+            *model = None;
+        }
         if model.is_none() {
-            let files = self.files(app, models_dir).inspect_err(|message| {
-                self.set_status(
-                    app,
-                    WriterStatus::Error {
-                        message: message.clone(),
-                    },
-                );
+            let files = spec.local_files(models_dir).ok_or_else(|| {
+                format!(
+                    "{} isn't downloaded yet. Download it in Settings or the writing panel.",
+                    spec.name
+                )
             })?;
-            self.set_status(app, WriterStatus::Loading);
-            let g = Generator::load(&files).map_err(|e| {
-                let message = format!("Couldn't load {}: {e}", WRITE_MODEL.name);
+            self.set_status(
+                app,
+                WriterStatus::Loading {
+                    model: spec.name.into(),
+                },
+            );
+            let generator = Generator::load(&spec, &files).map_err(|e| {
+                let message = format!("Couldn't load {}: {e}", spec.name);
                 self.set_status(
                     app,
                     WriterStatus::Error {
@@ -265,12 +362,21 @@ impl Writer {
                 );
                 message
             })?;
-            *model = Some(g);
+            *model = Some(Loaded { spec, generator });
         }
-        let generator = model.as_mut().expect("loaded above");
-        self.set_status(app, WriterStatus::Busy { job });
+        Ok(())
+    }
 
-        // Read the note, then let go of the store while the model works.
+    fn note_job(
+        &self,
+        app: &AppHandle,
+        models_dir: &Path,
+        model: &mut Option<Loaded>,
+        job: u64,
+        note_id: i64,
+        task: WriteTask,
+    ) -> Result<(WriterOutput, Option<f64>), String> {
+        // Read the note first, then let go of the store while the model works.
         let (note, vault_tags) = {
             let state = app.state::<AppState>();
             let store = state
@@ -284,6 +390,16 @@ impl Writer {
         if note.title.trim().is_empty() && note.body.trim().is_empty() {
             return Err("This note is empty. Write something first.".into());
         }
+        self.ensure_loaded(app, models_dir, model)?;
+        let loaded = model.as_mut().expect("loaded above");
+        let name = loaded.spec.name.to_string();
+        self.set_status(
+            app,
+            WriterStatus::Busy {
+                model: name.clone(),
+                job,
+            },
+        );
         let input = NoteInput {
             title: &note.title,
             body: &note.body,
@@ -291,7 +407,7 @@ impl Writer {
             vault_tags: &vault_tags,
         };
         let started = Instant::now();
-        let out = tasks::run(generator, task.into(), &input, |piece| {
+        let out = tasks::run(&mut loaded.generator, task.into(), &input, |piece| {
             let _ = app.emit(
                 "writer-output",
                 WriterOutput::Text {
@@ -302,16 +418,155 @@ impl Writer {
             !self.stopped(job)
         })
         .map_err(|e| e.to_string())?;
-        Ok(WriterOutput::Done {
+        let speed = out.generated.tokens_per_second();
+        Ok((
+            WriterOutput::Done {
+                job,
+                note_id: Some(note_id),
+                task: Some(task),
+                text: out.text,
+                tags: out.tags,
+                citations: Vec::new(),
+                truncated: out.truncated,
+                stopped: out.generated.stopped,
+                tokens: out.generated.tokens,
+                seconds: started.elapsed().as_secs_f64(),
+                model: name,
+            },
+            speed,
+        ))
+    }
+
+    fn ask_job(
+        &self,
+        app: &AppHandle,
+        models_dir: &Path,
+        model: &mut Option<Loaded>,
+        job: u64,
+        question: &str,
+    ) -> Result<(WriterOutput, Option<f64>), String> {
+        let question = question.trim();
+        if question.is_empty() {
+            return Err("Type a question first.".into());
+        }
+        let ai = app.state::<Arc<Ai>>();
+        let (embedder, search) = ai
+            .embedder()
+            .ok_or("The search model is still getting ready. Try again in a moment.")?;
+        let embed_spec = search.embed_spec().ok_or("search model has no settings")?;
+        let started = Instant::now();
+        let query = embedder.embed_query(question).map_err(|e| e.to_string())?;
+        let (sources, total_notes) = {
+            let state = app.state::<AppState>();
+            let store = state
+                .store
+                .lock()
+                .map_err(|_| "note store is unavailable")?;
+            let sources = store
+                .ask_sources(
+                    question,
+                    Some(&query),
+                    search.id,
+                    ASK_NOTES,
+                    ASK_CHARS_PER_NOTE,
+                )
+                .map_err(|e| e.to_string())?;
+            (sources, store.count_notes().map_err(|e| e.to_string())?)
+        };
+        let _ = app.emit(
+            "writer-output",
+            WriterOutput::Sources {
+                job,
+                sources: sources.clone(),
+                total_notes,
+            },
+        );
+        let done = |text: String, citations, stopped, tokens, model: String| WriterOutput::Done {
             job,
-            note_id,
-            task,
-            text: out.text,
-            tags: out.tags,
-            truncated: out.truncated,
-            stopped: out.generated.stopped,
-            tokens: out.generated.tokens,
+            note_id: None,
+            task: None,
+            text,
+            tags: Vec::new(),
+            citations,
+            truncated: false,
+            stopped,
+            tokens,
             seconds: started.elapsed().as_secs_f64(),
+            model,
+        };
+        if sources.is_empty() {
+            let none = done(
+                "No note matches this question.".into(),
+                Vec::new(),
+                false,
+                0,
+                String::new(),
+            );
+            return Ok((none, None));
+        }
+
+        self.ensure_loaded(app, models_dir, model)?;
+        let loaded = model.as_mut().expect("loaded above");
+        let name = loaded.spec.name.to_string();
+        self.set_status(
+            app,
+            WriterStatus::Busy {
+                model: name.clone(),
+                job,
+            },
+        );
+        let texts: Vec<Source<'_>> = sources
+            .iter()
+            .map(|s| Source {
+                title: &s.note.title,
+                text: &s.excerpt,
+            })
+            .collect();
+        let (answer, generated) = ask::answer(&mut loaded.generator, question, &texts, |piece| {
+            let _ = app.emit(
+                "writer-output",
+                WriterOutput::Text {
+                    job,
+                    text: piece.to_string(),
+                },
+            );
+            !self.stopped(job)
         })
+        .map_err(|e| e.to_string())?;
+        let excerpts: Vec<&str> = sources.iter().map(|s| s.excerpt.as_str()).collect();
+        let citations = ask::cite(&embedder, &embed_spec, &answer, &excerpts)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|c| CitationOut {
+                start: c.answer.start,
+                end: c.answer.end,
+                source: c.source,
+                quote_start: c.quote.start,
+                quote_end: c.quote.end,
+            })
+            .collect();
+        let speed = generated.tokens_per_second();
+        Ok((
+            done(answer, citations, generated.stopped, generated.tokens, name),
+            speed,
+        ))
+    }
+}
+
+/// The status when no job runs: missing, idle (on disk) or ready (loaded).
+fn resting_status(app: &AppHandle, models_dir: &Path, loaded: Option<ModelSpec>) -> WriterStatus {
+    let spec = app.state::<SettingsStore>().get().writing_spec();
+    match loaded {
+        Some(m) if m.id == spec.id => WriterStatus::Ready {
+            model: m.name.into(),
+        },
+        _ if spec.local_files(models_dir).is_some() => WriterStatus::Idle {
+            model: spec.name.into(),
+        },
+        _ => WriterStatus::Missing {
+            model: spec.name.into(),
+            id: spec.id.into(),
+            bytes: spec.approx_bytes,
+        },
     }
 }

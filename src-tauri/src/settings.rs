@@ -1,0 +1,145 @@
+//! The person's choices, in `settings.json` next to the notes. Missing or
+//! unreadable settings fall back to the defaults; nothing here is precious.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use noteai_ai::{model_by_id, ModelSpec, MINILM, QWEN25_05B};
+use serde::{Deserialize, Serialize};
+
+/// Must match `identifier` in tauri.conf.json: Tauri's app data folder is
+/// the platform data folder joined with it.
+const IDENTIFIER: &str = "dev.noteai.app";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub writing_model: String,
+    pub search_model: String,
+    /// CPU threads for the models; `None` picks half the CPUs, at most 8.
+    /// Read once at startup.
+    pub threads: Option<usize>,
+    /// Load the writing model when it is first used (the app opens at
+    /// once), rather than at startup.
+    pub load_on_first_use: bool,
+    /// Drop the writing model from memory after 10 idle minutes.
+    pub free_when_idle: bool,
+    /// The last measured writing speed, for the settings page.
+    pub last_speed: Option<Speed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Speed {
+    pub model: String,
+    pub tokens_per_second: f64,
+    pub threads: usize,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            writing_model: QWEN25_05B.id.into(),
+            search_model: MINILM.id.into(),
+            threads: None,
+            load_on_first_use: true,
+            free_when_idle: true,
+            last_speed: None,
+        }
+    }
+}
+
+impl Settings {
+    pub fn writing_spec(&self) -> ModelSpec {
+        model_by_id(&self.writing_model)
+            .filter(|m| m.embed_spec().is_none())
+            .unwrap_or(QWEN25_05B)
+    }
+
+    pub fn search_spec(&self) -> ModelSpec {
+        model_by_id(&self.search_model)
+            .filter(|m| m.embed_spec().is_some())
+            .unwrap_or(MINILM)
+    }
+}
+
+/// The app's data folder, the same one Tauri's `app_data_dir` returns.
+pub fn data_dir() -> Option<PathBuf> {
+    dirs::data_dir().map(|d| d.join(IDENTIFIER))
+}
+
+/// Settings, kept in memory and written through to disk on every change.
+pub struct SettingsStore {
+    path: PathBuf,
+    current: Mutex<Settings>,
+}
+
+impl SettingsStore {
+    pub fn open(dir: &Path) -> Self {
+        let path = dir.join("settings.json");
+        Self {
+            current: Mutex::new(read(&path)),
+            path,
+        }
+    }
+
+    pub fn get(&self) -> Settings {
+        self.current.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    /// Applies `change` and saves. Returns the new settings.
+    pub fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
+        let mut s = self
+            .current
+            .lock()
+            .map_err(|_| "settings are unavailable")?;
+        change(&mut s);
+        let json = serde_json::to_string_pretty(&*s).map_err(|e| e.to_string())?;
+        // Write then rename, so a crash never leaves half a file.
+        let tmp = self.path.with_extension("json.tmp");
+        std::fs::write(&tmp, json)
+            .and_then(|_| std::fs::rename(&tmp, &self.path))
+            .map_err(|e| format!("couldn't save settings: {e}"))?;
+        Ok(s.clone())
+    }
+}
+
+/// Reads settings from `path`; defaults when absent or unreadable.
+pub fn read(path: &Path) -> Settings {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_or_partial_files_use_defaults() {
+        let dir = std::env::temp_dir().join(format!("noteai-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = SettingsStore::open(&dir);
+        assert_eq!(store.get(), Settings::default());
+
+        std::fs::write(
+            dir.join("settings.json"),
+            r#"{"threads": 4, "search_model": "nope"}"#,
+        )
+        .unwrap();
+        let s = SettingsStore::open(&dir).get();
+        assert_eq!(s.threads, Some(4));
+        assert_eq!(s.search_spec().id, MINILM.id, "unknown model falls back");
+        assert!(s.free_when_idle);
+
+        let store = SettingsStore::open(&dir);
+        store
+            .update(|s| s.writing_model = noteai_ai::QWEN25_15B.id.into())
+            .unwrap();
+        assert_eq!(
+            read(&dir.join("settings.json")).writing_spec().id,
+            noteai_ai::QWEN25_15B.id
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

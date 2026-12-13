@@ -11,8 +11,8 @@ use rusqlite::{params, OptionalExtension};
 
 use crate::error::Result;
 use crate::model::{
-    ChunkVector, IndexStatus, MatchKind, NoteSummary, PendingEmbedding, RelatedNote, SearchHit,
-    SearchMode,
+    AskSource, ChunkVector, IndexStatus, MatchKind, NoteSummary, PendingEmbedding, RelatedNote,
+    SearchHit, SearchMode,
 };
 use crate::store::{preview, summary_from_row, Store};
 use crate::tags;
@@ -198,8 +198,140 @@ impl Store {
         )?)
     }
 
+    /// Forgets every stored vector, so every note is embedded again.
+    pub fn clear_index(&mut self) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM note_chunks", [])?;
+        tx.execute("DELETE FROM note_index", [])?;
+        tx.commit()?;
+        self.vectors.replace(None);
+        Ok(())
+    }
+
+    /// Sets the meaning cut-offs for search and for related notes (both
+    /// default to [`MIN_SIMILARITY`], tuned for MiniLM).
+    pub fn set_min_similarity(&self, search: f32, related: f32) {
+        self.min_similarity.set(search);
+        self.related_similarity.set(related);
+    }
+
+    /// Sources for answering `input`: the `limit` best notes by hybrid
+    /// search, each with its best-matching sentences (at most
+    /// `chars_per_note` characters). A note shorter than that goes in whole.
+    pub fn ask_sources(
+        &self,
+        input: &str,
+        query_vector: Option<&[f32]>,
+        model: &str,
+        limit: usize,
+        chars_per_note: usize,
+    ) -> Result<Vec<AskSource>> {
+        let hits =
+            self.hybrid_search(input, query_vector, model, SearchMode::Hybrid, None, limit)?;
+        let mut out = Vec::with_capacity(hits.len());
+        for hit in hits {
+            let id = hit.note.id;
+            let (title, body): (String, String) =
+                self.conn
+                    .query_row("SELECT title, body FROM notes WHERE id = ?1", [id], |r| {
+                        Ok((r.get(0)?, r.get(1)?))
+                    })?;
+            let text = embedding_text(&title, &body);
+            let excerpt = if text.chars().count() <= chars_per_note {
+                // Whole: the body (the title travels with the source).
+                if body.trim().is_empty() {
+                    title.trim()
+                } else {
+                    body.trim()
+                }
+                .to_string()
+            } else {
+                let ranges = match query_vector {
+                    Some(q) => self.best_ranges(model, id, q, &text, chars_per_note)?,
+                    None => Vec::new(),
+                };
+                if ranges.is_empty() {
+                    // Found by words only: the start of the note.
+                    let cut: String = text.chars().take(chars_per_note).collect();
+                    format!("{}…", cut.trim_end())
+                } else {
+                    ranges
+                        .iter()
+                        .filter_map(|&(a, b)| text.get(a..b))
+                        .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+                        .collect::<Vec<_>>()
+                        .join(" … ")
+                }
+            };
+            out.push(AskSource {
+                note: hit.note,
+                excerpt,
+                similarity: hit.similarity,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Byte ranges of the chunks of note `id` most similar to `query`,
+    /// skipping the whole-note chunk: the best one, then others above the
+    /// cut-off, up to `budget` characters; merged
+    /// where they overlap and sorted into reading order.
+    fn best_ranges(
+        &self,
+        model: &str,
+        id: i64,
+        query: &[f32],
+        text: &str,
+        budget: usize,
+    ) -> Result<Vec<(usize, usize)>> {
+        self.ensure_vectors(model)?;
+        let cache = self.vectors.borrow();
+        let Some(cache) = cache.as_ref().filter(|c| c.dims == query.len()) else {
+            return Ok(Vec::new());
+        };
+        let mut scored: Vec<(f32, usize, usize)> = cache
+            .chunks
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.note_id == id)
+            .skip(1) // the first chunk is the whole note
+            .map(|(i, c)| {
+                (
+                    dot(query, &cache.data[i * cache.dims..(i + 1) * cache.dims]),
+                    c.start,
+                    c.end,
+                )
+            })
+            .filter(|&(_, a, b)| {
+                b <= text.len() && text.is_char_boundary(a) && text.is_char_boundary(b)
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut picked: Vec<(usize, usize)> = Vec::new();
+        let mut used = 0;
+        let cut = self.min_similarity.get();
+        for (sim, a, b) in scored {
+            let len = text[a..b].chars().count();
+            // Always the best sentence; others only if they match too.
+            if !picked.is_empty() && (sim < cut || used + len > budget) {
+                continue;
+            }
+            used += len;
+            picked.push((a, b));
+        }
+        picked.sort();
+        let mut merged: Vec<(usize, usize)> = Vec::new();
+        for (a, b) in picked {
+            match merged.last_mut() {
+                Some(last) if a <= last.1 => last.1 = last.1.max(b),
+                _ => merged.push((a, b)),
+            }
+        }
+        Ok(merged)
+    }
+
     /// Notes closest in meaning to `query` (a unit vector from the same
-    /// model), best first, at or above [`MIN_SIMILARITY`].
+    /// model), best first, at or above the cut-off.
     pub fn search_by_meaning(
         &self,
         model: &str,
@@ -208,7 +340,8 @@ impl Store {
         limit: usize,
     ) -> Result<Vec<SearchHit>> {
         let allowed = self.tag_filter(tag)?;
-        let nearest = self.nearest(model, query, None, allowed.as_ref(), limit)?;
+        let cut = self.min_similarity.get();
+        let nearest = self.nearest(model, query, None, allowed.as_ref(), limit, cut)?;
         nearest
             .into_iter()
             .map(|n| {
@@ -274,7 +407,8 @@ impl Store {
             sum.iter_mut().for_each(|x| *x /= norm);
             sum
         };
-        self.nearest(model, &centroid, Some(id), None, limit)?
+        let cut = self.related_similarity.get();
+        self.nearest(model, &centroid, Some(id), None, limit, cut)?
             .into_iter()
             .map(|n| {
                 Ok(RelatedNote {
@@ -293,6 +427,7 @@ impl Store {
         exclude: Option<i64>,
         allowed: Option<&HashSet<i64>>,
         limit: usize,
+        cut: f32,
     ) -> Result<Vec<Nearest>> {
         self.ensure_vectors(model)?;
         let cache = self.vectors.borrow();
@@ -305,7 +440,7 @@ impl Store {
                 continue;
             }
             let similarity = dot(query, &cache.data[i * cache.dims..(i + 1) * cache.dims]);
-            if similarity < MIN_SIMILARITY {
+            if similarity < cut {
                 continue;
             }
             let entry = best.entry(c.note_id).or_insert(Nearest {

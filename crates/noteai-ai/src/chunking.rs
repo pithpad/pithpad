@@ -19,7 +19,7 @@ const LONG_STRIDE: usize = 48;
 /// a line break, or on the whitespace after `.`, `!` or `?`. Tokens never
 /// start on whitespace, so "the first token at or after a boundary" is the
 /// first token of the new sentence.
-fn sentence_starts(text: &str) -> Vec<usize> {
+pub(crate) fn sentence_starts(text: &str) -> Vec<usize> {
     let mut starts = Vec::new();
     let mut chars = text.char_indices().peekable();
     while let Some((_, c)) = chars.next() {

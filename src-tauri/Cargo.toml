@@ -14,3 +14,4 @@ noteai-ai.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
+dirs = "7"

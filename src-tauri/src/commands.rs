@@ -6,9 +6,14 @@ use std::sync::Arc;
 use noteai_core::{
     Note, NoteSummary, NoteUpdate, RelatedNote, SearchHit, SearchMode, Store, TagCount,
 };
-use tauri::{Manager, State};
+use std::path::{Path, PathBuf};
 
-use crate::ai::{Ai, AiStatus, EMBED_MODEL};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, State};
+
+use crate::ai::{Ai, AiStatus};
+use crate::downloads::{DownloadEvent, Downloads};
+use crate::settings::{Settings, SettingsStore};
 use crate::writer::{WriteTask, Writer, WriterStatus};
 use crate::AppState;
 
@@ -81,16 +86,17 @@ pub fn search_notes(
     let mode = mode.unwrap_or_default();
     // Embed the query before taking the store lock (~10 ms on a laptop CPU).
     let vector = match ai.embedder() {
-        Some(e) if mode != SearchMode::Words && !query.trim().is_empty() => {
+        Some((e, _)) if mode != SearchMode::Words && !query.trim().is_empty() => {
             Some(e.embed_query(&query).map_err(|e| e.to_string())?)
         }
         _ => None,
     };
+    let model = ai.model_id().unwrap_or_default();
     with_store(&state, |s| {
         s.hybrid_search(
             &query,
             vector.as_deref(),
-            EMBED_MODEL.id,
+            model,
             mode,
             tag.as_deref(),
             SEARCH_LIMIT,
@@ -100,10 +106,15 @@ pub fn search_notes(
 
 /// Notes closest in meaning to note `id`. Empty until the note is indexed.
 #[tauri::command]
-pub fn related_notes(state: State<'_, AppState>, id: i64) -> CmdResult<Vec<RelatedNote>> {
-    with_store(&state, |s| {
-        s.related_notes(EMBED_MODEL.id, id, RELATED_LIMIT)
-    })
+pub fn related_notes(
+    state: State<'_, AppState>,
+    ai: State<'_, Arc<Ai>>,
+    id: i64,
+) -> CmdResult<Vec<RelatedNote>> {
+    let Some(model) = ai.model_id() else {
+        return Ok(Vec::new());
+    };
+    with_store(&state, |s| s.related_notes(model, id, RELATED_LIMIT))
 }
 
 #[tauri::command]
@@ -121,10 +132,11 @@ pub fn writer_status(writer: State<'_, Arc<Writer>>) -> WriterStatus {
     writer.status()
 }
 
-/// Downloads the writing model (about 490 MB). Only on request.
+/// Answers a question from the notes. Returns the job id that its
+/// `writer-output` events (sources, text, done) carry.
 #[tauri::command]
-pub fn writer_download(writer: State<'_, Arc<Writer>>) {
-    writer.download();
+pub fn ask_notes(writer: State<'_, Arc<Writer>>, question: String) -> u64 {
+    writer.ask(question)
 }
 
 /// Starts a summary, title or tag job on a saved note. Returns the job id
@@ -151,4 +163,260 @@ pub fn data_location(app: tauri::AppHandle) -> CmdResult<String> {
         .app_data_dir()
         .map(|d| d.join("notes.db").display().to_string())
         .map_err(|e| e.to_string())
+}
+
+// ---------- models & settings ----------
+
+/// One model as the settings page lists it.
+#[derive(Serialize)]
+pub struct ModelRow {
+    id: &'static str,
+    name: &'static str,
+    about: &'static str,
+    bytes: u64,
+    downloaded: bool,
+    /// Bytes on disk, including a paused partial download.
+    on_disk: u64,
+}
+
+#[derive(Serialize)]
+pub struct Overview {
+    settings: Settings,
+    writing_models: Vec<ModelRow>,
+    search_models: Vec<ModelRow>,
+    /// Threads in use now (settings apply at the next start).
+    threads: usize,
+    cpus: usize,
+    default_threads: usize,
+    /// Memory the system can still give, when known.
+    memory_available: Option<u64>,
+    models_dir: String,
+    notes_file: String,
+    models_bytes: u64,
+    notes_bytes: u64,
+    downloads: Vec<DownloadEvent>,
+}
+
+fn rows(models: &[noteai_ai::ModelSpec], dir: &Path) -> Vec<ModelRow> {
+    models
+        .iter()
+        .map(|m| ModelRow {
+            id: m.id,
+            name: m.name,
+            about: m.about,
+            bytes: m.approx_bytes,
+            downloaded: m.local_files(dir).is_some(),
+            on_disk: m.size_on_disk(dir),
+        })
+        .collect()
+}
+
+fn data_dir(app: &AppHandle) -> CmdResult<PathBuf> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+/// Total size of the files under `dir`, following no links twice.
+fn dir_size(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_size(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
+            _ => 0,
+        })
+        .sum()
+}
+
+#[cfg(target_os = "linux")]
+fn memory_available() -> Option<u64> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let line = info.lines().find(|l| l.starts_with("MemAvailable:"))?;
+    let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kb * 1024)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn memory_available() -> Option<u64> {
+    None
+}
+
+#[tauri::command]
+pub fn settings_overview(
+    app: AppHandle,
+    settings: State<'_, SettingsStore>,
+    downloads: State<'_, Arc<Downloads>>,
+) -> CmdResult<Overview> {
+    let dir = data_dir(&app)?;
+    let models = dir.join("models");
+    let notes = dir.join("notes.db");
+    Ok(Overview {
+        settings: settings.get(),
+        writing_models: rows(noteai_ai::WRITING_MODELS, &models),
+        search_models: rows(noteai_ai::SEARCH_MODELS, &models),
+        threads: std::env::var("RAYON_NUM_THREADS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(noteai_ai::default_threads),
+        cpus: noteai_ai::cpu_count(),
+        default_threads: noteai_ai::default_threads(),
+        memory_available: memory_available(),
+        models_dir: models.display().to_string(),
+        notes_file: notes.display().to_string(),
+        models_bytes: dir_size(&models),
+        notes_bytes: ["", "-wal"]
+            .iter()
+            .filter_map(|suffix| std::fs::metadata(format!("{}{suffix}", notes.display())).ok())
+            .map(|m| m.len())
+            .sum(),
+        downloads: downloads.snapshot(),
+    })
+}
+
+/// Changes some settings. Fields left out stay as they are.
+#[derive(Deserialize)]
+pub struct SettingsPatch {
+    writing_model: Option<String>,
+    search_model: Option<String>,
+    /// `0` means "automatic".
+    threads: Option<usize>,
+    load_on_first_use: Option<bool>,
+    free_when_idle: Option<bool>,
+}
+
+#[tauri::command]
+pub fn settings_update(
+    app: AppHandle,
+    settings: State<'_, SettingsStore>,
+    writer: State<'_, Arc<Writer>>,
+    ai: State<'_, Arc<Ai>>,
+    patch: SettingsPatch,
+) -> CmdResult<Settings> {
+    let models = data_dir(&app)?.join("models");
+    let check = |id: &str, search: bool| -> CmdResult<()> {
+        let spec = noteai_ai::model_by_id(id).ok_or_else(|| format!("unknown model {id}"))?;
+        if spec.embed_spec().is_some() != search {
+            return Err(format!("{} can't be used for that", spec.name));
+        }
+        if search && spec.local_files(&models).is_none() {
+            return Err(format!("Download {} first.", spec.name));
+        }
+        Ok(())
+    };
+    if let Some(id) = &patch.writing_model {
+        check(id, false)?;
+    }
+    if let Some(id) = &patch.search_model {
+        check(id, true)?;
+    }
+    let before = settings.get();
+    let after = settings.update(|s| {
+        if let Some(v) = patch.writing_model {
+            s.writing_model = v;
+        }
+        if let Some(v) = patch.search_model {
+            s.search_model = v;
+        }
+        if let Some(v) = patch.threads {
+            s.threads = (v > 0).then_some(v.min(noteai_ai::cpu_count()));
+        }
+        if let Some(v) = patch.load_on_first_use {
+            s.load_on_first_use = v;
+        }
+        if let Some(v) = patch.free_when_idle {
+            s.free_when_idle = v;
+        }
+    })?;
+    if before.writing_model != after.writing_model
+        || before.load_on_first_use != after.load_on_first_use
+    {
+        writer.files_changed(&app);
+    }
+    if before.search_model != after.search_model {
+        ai.model_changed();
+    }
+    Ok(after)
+}
+
+#[tauri::command]
+pub fn model_download(
+    app: AppHandle,
+    downloads: State<'_, Arc<Downloads>>,
+    id: String,
+) -> CmdResult<()> {
+    downloads.request(&app, &id)
+}
+
+#[tauri::command]
+pub fn model_cancel(app: AppHandle, downloads: State<'_, Arc<Downloads>>, id: String) {
+    downloads.cancel(&app, &id);
+}
+
+/// Embeds every note again with the current search model.
+#[tauri::command]
+pub fn reindex_notes(ai: State<'_, Arc<Ai>>) {
+    ai.reindex();
+}
+
+/// Deletes every downloaded model. Notes are not touched.
+#[tauri::command]
+pub fn delete_models(
+    app: AppHandle,
+    writer: State<'_, Arc<Writer>>,
+    ai: State<'_, Arc<Ai>>,
+    downloads: State<'_, Arc<Downloads>>,
+) -> CmdResult<()> {
+    for m in noteai_ai::WRITING_MODELS
+        .iter()
+        .chain(noteai_ai::SEARCH_MODELS)
+    {
+        downloads.cancel(&app, m.id);
+    }
+    writer.unload();
+    ai.unload();
+    let dir = data_dir(&app)?.join("models");
+    let mut failed = Vec::new();
+    for m in noteai_ai::WRITING_MODELS
+        .iter()
+        .chain(noteai_ai::SEARCH_MODELS)
+    {
+        if let Err(e) = m.delete(&dir) {
+            failed.push(format!("{}: {e}", m.name));
+        }
+    }
+    writer.files_changed(&app);
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Some files couldn't be deleted ({}).",
+            failed.join("; ")
+        ))
+    }
+}
+
+/// Opens the models folder or the notes folder in the file manager.
+#[tauri::command]
+pub fn open_folder(app: AppHandle, which: String) -> CmdResult<()> {
+    let dir = data_dir(&app)?;
+    let dir = if which == "models" {
+        dir.join("models")
+    } else {
+        dir
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(opener)
+        .arg(&dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("couldn't open {}: {e}", dir.display()))
 }

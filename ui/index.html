@@ -33,6 +33,10 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
           All notes <span class="count num" id="all-count"></span>
         </button>
+        <button class="nav" id="nav-ask" type="button" aria-current="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M9 9.5h6M9 12.5h4"/></svg>
+          Ask your notes
+        </button>
       </nav>
       <span class="meta group">Tags</span>
       <div id="tag-list" class="tag-list"></div>
@@ -43,6 +47,10 @@
           <span class="meta" id="ai-detail"></span>
           <button class="btn small" id="ai-retry" type="button" hidden>Retry</button>
         </div>
+        <button class="nav" id="nav-settings" type="button" aria-current="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg>
+          Models &amp; settings
+        </button>
         <span class="meta" id="db-path" title=""></span>
       </div>
     </aside>
@@ -120,11 +128,130 @@
     <div class="editor placeholder" id="no-note">
       <p>Pick a note, or press <kbd>Ctrl N</kbd> for a new one.</p>
     </div>
+
+    <main class="page ask-page" id="ask-page" hidden aria-labelledby="ask-title">
+      <div class="page-head">
+        <h1 id="ask-title">Ask your notes</h1>
+        <span class="lede">Answers use only your notes, and every claim points to the line it came from.</span>
+      </div>
+      <div class="ask-body">
+        <section class="convo" aria-label="Conversation">
+          <div class="ask-empty" id="ask-empty">
+            <p>Ask about anything you've written down: a decision, a date, who is doing what.</p>
+            <p class="meta">The writing model reads the four notes closest to your question and answers from them only.</p>
+          </div>
+          <div class="turn" id="ask-turn" hidden>
+            <div class="q-block">
+              <span class="meta">You asked</span>
+              <p class="question" id="ask-question"></p>
+            </div>
+            <div class="a-block">
+              <span class="meta">From your notes</span>
+              <div class="answer" id="ask-answer" aria-live="polite"></div>
+            </div>
+            <div class="ask-actions" id="ask-actions">
+              <button class="btn" id="ask-stop" type="button">Stop</button>
+              <button class="btn" id="ask-save" type="button" hidden>Save as a note</button>
+              <button class="btn" id="ask-copy" type="button" hidden>Copy</button>
+            </div>
+          </div>
+          <form class="ask-form" id="ask-form">
+            <p class="ask-need" id="ask-need" hidden></p>
+            <div class="ask-row">
+              <label class="ask-field"><span class="sr">Your question</span><input id="ask-input" placeholder="Ask something your notes can answer" autocomplete="off"></label>
+              <button class="btn primary" id="ask-go" type="submit">Ask</button>
+            </div>
+            <span class="meta num" id="ask-meta">Reads the 4 closest notes · nothing leaves this computer</span>
+          </form>
+        </section>
+        <aside class="sources" aria-labelledby="sources-title" id="sources" hidden>
+          <h2 id="sources-title">Sources <span class="meta num" id="sources-count"></span></h2>
+          <div id="source-list"></div>
+          <div class="also" id="also" hidden>
+            <span class="meta">Also read, not quoted</span>
+            <span id="also-list"></span>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <main class="page settings-page" id="settings-page" hidden aria-labelledby="settings-title">
+      <div class="settings-wrap">
+        <div class="page-head">
+          <h1 id="settings-title">Models &amp; settings</h1>
+          <span class="lede">Models run inside NoteAI on this computer's CPU. No Ollama, no server, no account.</span>
+          <span class="meta saved-note">Changes save as you make them</span>
+        </div>
+        <section class="set">
+          <div class="set-about">
+            <h2>Writing model</h2>
+            <p>Writes summaries, titles, tags and answers. Bigger models write better and run slower.</p>
+            <div id="mem" hidden>
+              <p>Fits in memory: <span class="num strong" id="mem-need"></span> of <span class="num strong" id="mem-free"></span> free</p>
+              <span class="membar"><span id="mem-bar"></span></span>
+            </div>
+          </div>
+          <div class="choices" role="radiogroup" aria-label="Writing model" id="writing-models"></div>
+        </section>
+        <section class="set">
+          <div class="set-about">
+            <h2>Search model</h2>
+            <p>Turns each note into numbers so search can match meaning, not only words.</p>
+          </div>
+          <div class="choices" role="radiogroup" aria-label="Search model" id="search-models"></div>
+        </section>
+        <section class="set">
+          <div class="set-about">
+            <h2>Speed and memory</h2>
+            <p>More threads can write faster but leave less for your other apps.</p>
+          </div>
+          <div class="card">
+            <label class="threads">
+              <span class="row"><span class="strong">CPU threads</span><span class="num"><span id="threads-value"></span> <span class="faint">of <span id="threads-max"></span></span></span></span>
+              <input type="range" id="threads" min="1" step="1">
+              <span class="meta num" id="threads-note"></span>
+            </label>
+            <label class="toggle">
+              <span class="toggle-text"><span class="strong">Load the writing model on first use</span><span class="muted">NoteAI opens at once; the first summary waits a second or two.</span></span>
+              <input type="checkbox" role="switch" id="lazy-load">
+            </label>
+            <label class="toggle">
+              <span class="toggle-text"><span class="strong">Free the memory after 10 idle minutes</span><span class="muted" id="free-note">Gives the writing model's memory back when you are not using it.</span></span>
+              <input type="checkbox" role="switch" id="free-idle">
+            </label>
+          </div>
+        </section>
+        <section class="set">
+          <div class="set-about">
+            <h2>Storage</h2>
+            <p>Everything lives in two places on this computer.</p>
+          </div>
+          <div class="card storage">
+            <div class="store-row">
+              <span class="store-text"><span class="strong">Models</span><span class="muted path" id="models-path"></span></span>
+              <span class="num muted" id="models-size"></span>
+              <button class="btn small" type="button" id="open-models">Open folder</button>
+            </div>
+            <div class="store-row">
+              <span class="store-text"><span class="strong">Notes</span><span class="muted path" id="notes-path"></span></span>
+              <span class="num muted" id="notes-size"></span>
+              <button class="btn small" type="button" id="reindex">Re-index notes</button>
+            </div>
+            <div class="store-row danger-row">
+              <span class="store-text muted">Delete downloaded models. Your notes are not touched; AI features stop until you download a model again.</span>
+              <button class="btn small danger" type="button" id="delete-models">Delete models</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
   </div>
 
   <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
 
   <script src="mock-backend.js"></script>
   <script src="app.js"></script>
+  <script src="pages.js"></script>
 </body>
 </html>

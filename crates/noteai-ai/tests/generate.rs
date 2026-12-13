@@ -9,10 +9,10 @@ use noteai_ai::tasks::{self, NoteInput, Task};
 use noteai_ai::{GenOptions, Generator, QWEN25_05B};
 
 fn generator() -> Generator {
-    noteai_ai::configure_threads();
+    noteai_ai::configure_threads(None);
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-models");
-    let files = QWEN25_05B.download(&dir, |_, _| {}).expect("download");
-    Generator::load(&files).expect("load")
+    let files = QWEN25_05B.download(&dir, |_, _| true).expect("download");
+    Generator::load(&QWEN25_05B, &files).expect("load")
 }
 
 const SYNC: &str = "Met with Sara and Imran to scope sync for the desktop app.\n\

@@ -286,3 +286,87 @@ fn vectors_survive_reopening() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Indexes like the real embedder: a whole-note chunk, then one per sentence.
+fn index_by_sentence(s: &mut Store) {
+    loop {
+        let jobs = s.next_to_embed(MODEL, 8).unwrap();
+        if jobs.is_empty() {
+            break;
+        }
+        for job in jobs {
+            let mut chunks = vec![ChunkVector {
+                start: 0,
+                end: job.text.len(),
+                vector: topic(&job.text),
+            }];
+            let mut start = 0;
+            for (i, _) in job.text.match_indices(". ") {
+                chunks.push(ChunkVector {
+                    start,
+                    end: i + 1,
+                    vector: topic(&job.text[start..i + 1]),
+                });
+                start = i + 2;
+            }
+            chunks.push(ChunkVector {
+                start,
+                end: job.text.len(),
+                vector: topic(&job.text[start..]),
+            });
+            assert!(s.save_embedding(MODEL, &job, &chunks).unwrap());
+        }
+    }
+}
+
+#[test]
+fn ask_sources_quote_the_matching_sentences() {
+    let mut s = Store::open_in_memory().unwrap();
+    let filler = "We talked about the roadmap for a while. Lunch was late. ".repeat(4);
+    s.create_note(
+        "Kickoff",
+        &format!("{filler}Imran benchmarks tokens on the ThinkPad. {filler}Conflicts mean the last write wins."),
+        &[],
+    )
+    .unwrap();
+    s.create_note("Groceries", "eggs, coffee, bread", &[])
+        .unwrap();
+    index_by_sentence(&mut s);
+
+    let q = topic("how fast on my laptop");
+    let src = s
+        .ask_sources("how fast on my laptop", Some(&q), MODEL, 4, 120)
+        .unwrap();
+    assert_eq!(src.len(), 1, "groceries are not relevant");
+    assert_eq!(src[0].note.title, "Kickoff");
+    assert!(src[0].excerpt.contains("ThinkPad"), "{}", src[0].excerpt);
+    assert!(!src[0].excerpt.contains("Lunch"), "{}", src[0].excerpt);
+    assert!(src[0].excerpt.chars().count() <= 130);
+
+    // Short notes go in whole; with no vector, keyword matches still count.
+    let src = s.ask_sources("coffee", None, MODEL, 4, 120).unwrap();
+    assert_eq!(src[0].excerpt, "eggs, coffee, bread");
+}
+
+#[test]
+fn the_meaning_cut_off_can_be_changed() {
+    let mut s = seeded();
+    index_all(&mut s);
+    let q = topic("how fast on my old laptop");
+    assert_eq!(s.search_by_meaning(MODEL, &q, None, 10).unwrap().len(), 1);
+    s.set_min_similarity(-1.0, -1.0);
+    assert_eq!(s.search_by_meaning(MODEL, &q, None, 10).unwrap().len(), 3);
+}
+
+#[test]
+fn clearing_the_index_queues_every_note_again() {
+    let mut s = seeded();
+    index_all(&mut s);
+    assert!(s.next_to_embed(MODEL, 10).unwrap().is_empty());
+    s.clear_index().unwrap();
+    assert_eq!(s.next_to_embed(MODEL, 10).unwrap().len(), 3);
+    assert!(s
+        .search_by_meaning(MODEL, &topic("laptop"), None, 5)
+        .unwrap()
+        .is_empty());
+}

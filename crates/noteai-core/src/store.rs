@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -78,6 +78,13 @@ pub struct Store {
     /// whenever vectors change. Brute-force search over it is fast up to
     /// tens of thousands of notes.
     pub(crate) vectors: RefCell<Option<VectorCache>>,
+    /// Meaning matches below this cosine similarity are dropped. Each
+    /// embedding model spreads scores differently, so the app sets it with
+    /// the model; see [`Store::set_min_similarity`].
+    pub(crate) min_similarity: Cell<f32>,
+    /// The same for note-to-note comparisons ("close in meaning"), which
+    /// score higher than question-to-note ones with some models.
+    pub(crate) related_similarity: Cell<f32>,
 }
 
 impl Store {
@@ -100,6 +107,8 @@ impl Store {
         Ok(Self {
             conn,
             vectors: RefCell::new(None),
+            min_similarity: Cell::new(crate::MIN_SIMILARITY),
+            related_similarity: Cell::new(crate::MIN_SIMILARITY),
         })
     }
 

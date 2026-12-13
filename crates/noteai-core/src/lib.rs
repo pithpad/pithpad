@@ -16,8 +16,8 @@ mod tags;
 pub use error::{Error, Result};
 pub use index::{content_hash, embedding_text, MIN_SIMILARITY};
 pub use model::{
-    ChunkVector, IndexStatus, MatchKind, Note, NoteSummary, NoteUpdate, PendingEmbedding,
-    RelatedNote, SearchHit, SearchMode, TagCount,
+    AskSource, ChunkVector, IndexStatus, MatchKind, Note, NoteSummary, NoteUpdate,
+    PendingEmbedding, RelatedNote, SearchHit, SearchMode, TagCount,
 };
 pub use store::Store;
 

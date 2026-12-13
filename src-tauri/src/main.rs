@@ -3,6 +3,8 @@
 
 mod ai;
 mod commands;
+mod downloads;
+mod settings;
 mod writer;
 
 use std::sync::Mutex;
@@ -26,11 +28,16 @@ NoteAI keeps every note in one SQLite file on this computer.
 
 Search also understands meaning: \"laptop speed\" finds a note about
 a ThinkPad benchmark. The small model behind it runs on your CPU.
+
+Open Ask to ask a question about your notes, and Settings to pick
+models. Nothing you write leaves this computer.
 ";
 
 fn main() {
-    // Before any thread starts: candle reads this once.
-    noteai_ai::configure_threads();
+    // Before any thread starts: candle reads this once, so a changed thread
+    // count applies at the next start.
+    let saved = settings::data_dir().map(|d| settings::read(&d.join("settings.json")));
+    noteai_ai::configure_threads(saved.and_then(|s| s.threads));
     tauri::Builder::default()
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
@@ -42,12 +49,12 @@ fn main() {
             app.manage(AppState {
                 store: Mutex::new(store),
             });
-            // After the store is managed: the AI worker reads it.
-            app.manage(ai::Ai::start(app.handle().clone(), dir.join("models")));
-            app.manage(writer::Writer::start(
-                app.handle().clone(),
-                dir.join("models"),
-            ));
+            app.manage(settings::SettingsStore::open(&dir));
+            // After the store and settings are managed: the workers read them.
+            let models = dir.join("models");
+            app.manage(ai::Ai::start(app.handle().clone(), models.clone()));
+            app.manage(writer::Writer::start(app.handle().clone(), models.clone()));
+            app.manage(downloads::Downloads::start(app.handle().clone(), models));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -63,7 +70,14 @@ fn main() {
             commands::ai_status,
             commands::ai_retry,
             commands::writer_status,
-            commands::writer_download,
+            commands::ask_notes,
+            commands::settings_overview,
+            commands::settings_update,
+            commands::model_download,
+            commands::model_cancel,
+            commands::reindex_notes,
+            commands::delete_models,
+            commands::open_folder,
             commands::writer_run,
             commands::writer_stop,
         ])

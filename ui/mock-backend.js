@@ -90,11 +90,49 @@ if (!window.__TAURI__) {
         .filter((n) => n.id !== id && n.tags.some((t) => me.tags.includes(t)))
         .map((n, i) => ({ note: summary(n), similarity: 0.62 - i * 0.07 }));
     },
-    ai_status: () => ({ state: "ready", indexed: notes.length, total: notes.length }),
+    ai_status: () => ({ state: "ready", indexed: notes.length, total: notes.length, model: "all-MiniLM-L6-v2" }),
     ai_retry: () => null,
     // The browser has no model: canned drafts, streamed word by word.
-    writer_status: () => ({ state: "ready" }),
-    writer_download: () => null,
+    writer_status: () => ({ state: "ready", model: "Qwen2.5-0.5B" }),
+    // Questions: notes sharing a word with the question, a canned answer.
+    ask_notes: ({ question }) => {
+      const job = ++lastJob;
+      const words = question.toLowerCase().match(/[a-z0-9]{4,}/g) || [];
+      const hits = notes.filter((n) => words.some((w) => `${n.title} ${n.body}`.toLowerCase().includes(w))).slice(0, 4);
+      const sources = hits.map((n) => ({ note: summary(n), excerpt: n.body.slice(0, 300), similarity: 0.5 }));
+      setTimeout(() => emit("writer-output", { kind: "sources", job, sources, total_notes: notes.length }), 150);
+      const first = hits[0] ? (hits[0].body.split(/(?<=[.!?])\s/)[0] || hits[0].body) : "";
+      const text = hits.length ? `Your note says: ${first}` : "No note matches this question.";
+      setTimeout(() => {
+        const enc = new TextEncoder();
+        const citations = hits.length ? [{ start: 0, end: enc.encode(text).length, source: 0, quote_start: 0, quote_end: enc.encode(first).length }] : [];
+        emit("writer-output", { kind: "done", job, note_id: null, task: null, text, tags: [], citations, truncated: false, stopped: false, tokens: 20, seconds: 0.6, model: hits.length ? "Qwen2.5-0.5B" : "" });
+      }, 700);
+      return job;
+    },
+    settings_overview: () => ({
+      settings: mockSettings,
+      writing_models: [
+        { id: "qwen-0.5", name: "Qwen2.5-0.5B", about: "The default. Quick, and good enough for most notes.", bytes: 498e6, downloaded: true, on_disk: 498e6 },
+        { id: "qwen-1.5", name: "Qwen2.5-1.5B", about: "Fuller summaries and better titles, at about two thirds of the speed.", bytes: 1124e6, downloaded: false, on_disk: 0 },
+      ],
+      search_models: [
+        { id: "minilm", name: "all-MiniLM-L6-v2", about: "English. Small and quick.", bytes: 91e6, downloaded: true, on_disk: 91e6 },
+        { id: "e5", name: "multilingual-e5-small", about: "About 100 languages. Slower to index.", bytes: 488e6, downloaded: false, on_disk: 0 },
+      ],
+      threads: 8, cpus: 16, default_threads: 8, memory_available: 6.1e9,
+      models_dir: "browser preview", notes_file: "browser preview (nothing is saved)",
+      models_bytes: 589e6, notes_bytes: 0, downloads: [],
+    }),
+    settings_update: ({ patch }) => {
+      for (const [k, v] of Object.entries(patch)) if (v !== undefined) mockSettings[k] = k === "threads" && v === 0 ? null : v;
+      return mockSettings;
+    },
+    model_download: () => { throw "Downloads need the desktop app."; },
+    model_cancel: () => null,
+    reindex_notes: () => null,
+    delete_models: () => { throw "Nothing to delete in the browser preview."; },
+    open_folder: () => { throw "Folders open in the desktop app only."; },
     writer_stop: ({ job }) => { stopped.add(job); return null; },
     writer_run: ({ id, task }) => {
       const job = ++lastJob;
@@ -111,13 +149,14 @@ if (!window.__TAURI__) {
           emit("writer-output", { kind: "text", job, text: words[i++] });
           return setTimeout(step, 60);
         }
-        emit("writer-output", { kind: "done", job, note_id: id, task, text: task === "tags" ? tags.join(" ") : text, tags, truncated: false, stopped: stopped.has(job), tokens: words.length, seconds: words.length * 0.06 });
+        emit("writer-output", { kind: "done", job, note_id: id, task, text: task === "tags" ? tags.join(" ") : text, tags, citations: [], truncated: false, stopped: stopped.has(job), tokens: words.length, seconds: words.length * 0.06, model: "Qwen2.5-0.5B" });
       };
       setTimeout(step, 300);
       return job;
     },
   };
   let lastJob = 0;
+  const mockSettings = { writing_model: "qwen-0.5", search_model: "minilm", threads: null, load_on_first_use: true, free_when_idle: true, last_speed: { model: "Qwen2.5-0.5B", tokens_per_second: 38, threads: 8 } };
   const stopped = new Set();
   const listeners = {};
   const emit = (name, payload) => (listeners[name] || []).forEach((cb) => cb({ payload }));

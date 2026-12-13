@@ -1,6 +1,6 @@
 [package]
 name = "noteai-ai"
-description = "NoteAI on-device models: sentence embeddings with candle on the CPU"
+description = "NoteAI on-device models: embeddings and small chat models with candle on the CPU"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ candle-core = "0.11"
 candle-nn = "0.11"
 candle-transformers = "0.11"
 tokenizers = { version = "0.22", default-features = false, features = ["onig"] }
-hf-hub = { version = "0.4", default-features = false, features = ["ureq"] }
+ureq = { version = "2", default-features = false, features = ["tls"] }
 serde_json.workspace = true
 thiserror.workspace = true
 

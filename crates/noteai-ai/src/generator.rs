@@ -8,6 +8,8 @@ use candle_core::quantized::gguf_file;
 use candle_core::{Device, Tensor};
 use candle_transformers::generation::{LogitsProcessor, Sampling};
 use candle_transformers::models::quantized_qwen2::ModelWeights;
+
+use crate::download::{ModelKind, ModelSpec};
 use tokenizers::Tokenizer;
 
 use crate::error::{Error, Result};
@@ -43,6 +45,18 @@ pub struct Generated {
     pub tokens: usize,
     /// True when the callback asked to stop before the model finished.
     pub stopped: bool,
+    /// Time spent reading the prompt, and generating after that.
+    pub prompt_seconds: f64,
+    pub generate_seconds: f64,
+}
+
+impl Generated {
+    /// Generation speed, not counting the prompt; `None` for very short
+    /// answers, where the number would mostly be noise.
+    pub fn tokens_per_second(&self) -> Option<f64> {
+        (self.tokens >= 16 && self.generate_seconds > 0.0)
+            .then(|| (self.tokens - 1) as f64 / self.generate_seconds)
+    }
 }
 
 /// Tokens the repeat penalty looks back over.
@@ -56,16 +70,17 @@ pub struct Generator {
 }
 
 impl Generator {
-    /// Loads from the files of [`crate::QWEN25_05B`], in its `files` order:
-    /// the GGUF weights, then tokenizer.json.
-    pub fn load(files: &[impl AsRef<Path>]) -> Result<Self> {
-        let [weights, tokenizer] = files else {
+    /// Loads a writing model (one of [`crate::WRITING_MODELS`]) from its
+    /// files, in `spec.files` order.
+    pub fn load(spec: &ModelSpec, files: &[impl AsRef<Path>]) -> Result<Self> {
+        let device = Device::Cpu;
+        let (ModelKind::QwenGguf, [weights, tokenizer]) = (spec.kind, files) else {
             return Err(Error::BadModel(format!(
-                "expected 2 files, got {}",
+                "{} is not a writing model, or files are missing ({} given)",
+                spec.name,
                 files.len()
             )));
         };
-        let device = Device::Cpu;
         let mut file = std::fs::File::open(weights)?;
         let content = gguf_file::Content::read(&mut file)
             .map_err(|e| Error::BadModel(format!("GGUF: {e}")))?;
@@ -135,9 +150,12 @@ impl Generator {
         let mut stopped = false;
         let mut input = Tensor::new(prompt_ids.as_slice(), &self.device)?.unsqueeze(0)?;
         let mut pos = 0;
+        let started = std::time::Instant::now();
+        let mut first_token: Option<std::time::Instant> = None;
         while out.len() < opts.max_tokens {
             let logits = self.model.forward(&input, pos)?.squeeze(0)?;
             pos += input.dim(1)?;
+            first_token.get_or_insert_with(std::time::Instant::now);
             let logits = if opts.repeat_penalty == 1.0 {
                 logits
             } else {
@@ -176,7 +194,10 @@ impl Generator {
             .tokenizer
             .decode(&out, true)
             .map_err(|e| Error::Tokenizer(e.to_string()))?;
+        let first = first_token.unwrap_or(started);
         Ok(Generated {
+            prompt_seconds: (first - started).as_secs_f64(),
+            generate_seconds: first.elapsed().as_secs_f64(),
             text,
             prompt_tokens: prompt_ids.len(),
             tokens: out.len(),

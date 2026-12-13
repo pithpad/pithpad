@@ -10,7 +10,7 @@ use noteai_core::{ChunkVector, MatchKind, SearchMode, Store};
 
 fn embedder() -> Embedder {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-models");
-    Embedder::load(&MINILM.download(&dir, |_, _| {}).unwrap()).unwrap()
+    Embedder::load(&MINILM, &MINILM.download(&dir, |_, _| true).unwrap()).unwrap()
 }
 
 fn vault(e: &Embedder) -> Store {
