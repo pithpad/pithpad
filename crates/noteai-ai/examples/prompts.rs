@@ -13,7 +13,7 @@ const NOTES: &[&str] = &[
 fn main() {
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-models");
     let mut g = Generator::load(&QWEN25_05B.download(&dir, |_, _| {}).unwrap()).unwrap();
-    let threads = candle_core::utils::get_num_threads();
+    let threads = noteai_ai::configure_threads();
     println!("threads {threads}");
     let variants: &[(&str, &str, &str)] = &[
         ("sum-c", "Summarize the note in one or two short sentences. Keep names and decisions. Do not add anything that is not in the note.", "{}"),

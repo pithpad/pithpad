@@ -131,13 +131,22 @@ pub fn prefer_vault_tags(suggested: Vec<String>, vault: &[String], own: &[String
     out
 }
 
-/// Trims, and drops a "Summary:" style lead-in if the model added one.
+/// Trims, drops a "Summary:" lead-in, and turns "The user met Sara…"
+/// into "Met Sara…": the notes are the reader's own, so the model's habit
+/// of calling their author "the user" reads oddly.
 pub fn clean_summary(raw: &str) -> String {
-    let t = raw.trim();
-    let lower = t.to_lowercase();
+    let mut t = raw.trim();
     for lead in ["summary:", "here is a summary:", "here's a summary:"] {
-        if lower.starts_with(lead) {
-            return t[lead.len()..].trim().to_string();
+        if t.len() >= lead.len() && t[..lead.len()].eq_ignore_ascii_case(lead) {
+            t = t[lead.len()..].trim_start();
+        }
+    }
+    for lead in ["The user ", "The author ", "The writer "] {
+        if let Some(rest) = t.strip_prefix(lead) {
+            let mut c = rest.chars();
+            if let Some(first) = c.next().filter(|c| c.is_lowercase()) {
+                return first.to_uppercase().chain(c).collect();
+            }
         }
     }
     t.to_string()
@@ -242,6 +251,14 @@ mod tests {
     fn summaries_lose_lead_ins() {
         assert_eq!(clean_summary("Summary: Sync is local."), "Sync is local.");
         assert_eq!(clean_summary("  Sync is local.  "), "Sync is local.");
+        assert_eq!(
+            clean_summary("The user met with Sara to scope sync."),
+            "Met with Sara to scope sync."
+        );
+        assert_eq!(
+            clean_summary("The user's plan is fine."),
+            "The user's plan is fine."
+        );
     }
 
     #[test]

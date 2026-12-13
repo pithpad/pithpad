@@ -123,6 +123,25 @@ mark { background: var(--hl-bg); color: var(--hl-ink); border-radius: 3px; paddi
 .rel:hover, li:first-child .rel { color: var(--text); }
 .rel .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #related-empty { margin: 4px 0 12px; }
+.rail { display: flex; flex-direction: column; gap: 16px; }
+.writer { padding-bottom: 18px; }
+.w-lede { margin: 2px 0 14px; color: var(--muted); }
+#w-progress .bar { margin: 8px 0; }
+.w-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; }
+.w-actions .btn:disabled { opacity: .4; cursor: default; }
+.w-actions .btn.stop { background: var(--raised); border-color: var(--raised); }
+.draft { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.draft-text { margin: 0 0 12px; font-size: 15px; line-height: 23px; white-space: pre-wrap; }
+.draft-text:empty { display: none; }
+.draft-text.streaming::after { content: ""; display: inline-block; width: 7px; height: 15px; margin-left: 2px; vertical-align: -2px; background: var(--hl); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .draft-text.streaming::after { animation: none; } }
+.draft-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.draft-tags:empty, .draft-actions:empty { display: none; }
+.chip { height: 30px; padding: 0 12px; border-radius: 999px; border: 0; background: var(--hl-bg); color: var(--hl-ink); cursor: pointer; }
+.chip:hover { background: #5d5120; }
+.draft-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.w-error { color: var(--negative); margin: 10px 0 0; }
 #related-empty:empty { display: none; }
 .editor[hidden] { display: none; }
 .editor.placeholder { align-items: center; justify-content: center; color: var(--muted); }
@@ -162,7 +181,12 @@ textarea {
 @media (max-width: 1360px) {
   .editor { flex-direction: column; gap: 12px; padding-right: 48px; }
   .rail { flex: none; overflow: visible; }
-  .panel { padding: 10px 16px; border-radius: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+  .rail { gap: 10px; }
+  .panel:not(.writer) { padding: 10px 16px; border-radius: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+  .writer { padding: 12px 16px; border-radius: 14px; }
+  .writer .panel-head { padding-bottom: 6px; }
+  .writer .panel-head .meta { display: inline; }
+  .draft { max-height: 200px; overflow-y: auto; }
   .panel-head { padding: 0; }
   .panel-head .meta { display: none; }
   #related { display: flex; flex-wrap: wrap; gap: 4px 16px; }

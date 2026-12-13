@@ -92,12 +92,41 @@ if (!window.__TAURI__) {
     },
     ai_status: () => ({ state: "ready", indexed: notes.length, total: notes.length }),
     ai_retry: () => null,
+    // The browser has no model: canned drafts, streamed word by word.
+    writer_status: () => ({ state: "ready" }),
+    writer_download: () => null,
+    writer_stop: ({ job }) => { stopped.add(job); return null; },
+    writer_run: ({ id, task }) => {
+      const job = ++lastJob;
+      const n = find(id);
+      const text = task === "summary"
+        ? `${n.title || "This note"} in short: ${n.body.split(/(?<=[.!?])\s/)[0] || n.body}`.slice(0, 220)
+        : task === "title" ? (n.body.split(/\s+/).slice(0, 4).join(" ") || "Untitled thoughts")
+        : "";
+      const tags = task === "tags" ? ["draft", "ideas"].filter((t) => !n.tags.includes(t)) : [];
+      const words = text.split(/(?=\s)/);
+      let i = 0;
+      const step = () => {
+        if (task === "summary" && i < words.length && !stopped.has(job)) {
+          emit("writer-output", { kind: "text", job, text: words[i++] });
+          return setTimeout(step, 60);
+        }
+        emit("writer-output", { kind: "done", job, note_id: id, task, text: task === "tags" ? tags.join(" ") : text, tags, truncated: false, stopped: stopped.has(job), tokens: words.length, seconds: words.length * 0.06 });
+      };
+      setTimeout(step, 300);
+      return job;
+    },
   };
+  let lastJob = 0;
+  const stopped = new Set();
+  const listeners = {};
+  const emit = (name, payload) => (listeners[name] || []).forEach((cb) => cb({ payload }));
 
   window.__NOTEAI_MOCK__ = {
     async invoke(cmd, args = {}) {
       if (!commands[cmd]) throw `unknown command ${cmd}`;
       return clone(commands[cmd](args));
     },
+    async listen(name, cb) { (listeners[name] ||= []).push(cb); return () => {}; },
   };
 }

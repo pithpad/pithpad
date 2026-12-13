@@ -80,8 +80,34 @@
       <textarea id="body" placeholder="Start writing…"></textarea>
       <div class="editor-foot meta"><span id="word-count" class="num"></span><span id="edited"></span></div>
       </div>
-      <aside class="rail" aria-labelledby="related-title">
-        <section class="panel">
+      <aside class="rail" aria-label="On-device AI">
+        <section class="panel writer" aria-labelledby="writer-title" aria-busy="false">
+          <div class="panel-head">
+            <h2 id="writer-title">Write with Qwen</h2>
+            <span class="meta">runs on this CPU</span>
+          </div>
+          <div id="w-get" hidden>
+            <p class="w-lede">Summaries, titles and tags from a small model that runs on this computer. Your notes never leave it.</p>
+            <button class="btn small" id="w-download" type="button">Download model · 491 MB</button>
+          </div>
+          <div id="w-progress" hidden>
+            <span class="bar"><span id="w-bar"></span></span>
+            <p class="meta" id="w-progress-text"></p>
+          </div>
+          <div class="w-actions" id="w-actions" hidden>
+            <button class="btn small" type="button" data-task="summary">Summarize</button>
+            <button class="btn small" type="button" data-task="title">Suggest title</button>
+            <button class="btn small" type="button" data-task="tags">Suggest tags</button>
+          </div>
+          <div class="draft" id="draft" hidden aria-live="polite">
+            <p class="draft-text" id="draft-text"></p>
+            <div class="draft-tags" id="draft-tags"></div>
+            <div class="draft-actions" id="draft-actions"></div>
+            <p class="meta" id="draft-meta"></p>
+          </div>
+          <p class="meta w-error" id="w-error" hidden></p>
+        </section>
+        <section class="panel" aria-labelledby="related-title">
           <div class="panel-head">
             <h2 id="related-title">Close in meaning</h2>
             <span class="meta">similarity</span>

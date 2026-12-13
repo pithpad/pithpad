@@ -3,6 +3,7 @@
 "use strict";
 
 const invoke = window.__TAURI__?.core?.invoke ?? window.__NOTEAI_MOCK__.invoke;
+const listen = window.__TAURI__?.event?.listen ?? window.__NOTEAI_MOCK__?.listen ?? (async () => {});
 
 const SAVE_DELAY_MS = 600;
 const SEARCH_DELAY_MS = 120;
@@ -20,6 +21,11 @@ const el = {
   modes: $("modes"), related: $("related"), relatedEmpty: $("related-empty"),
   aiDot: $("ai-dot"), aiText: $("ai-text"), aiBar: $("ai-bar"), aiBarFill: $("ai-bar-fill"),
   aiDetail: $("ai-detail"), aiRetry: $("ai-retry"),
+  writer: document.querySelector(".writer"), wGet: $("w-get"), wDownload: $("w-download"),
+  wProgress: $("w-progress"), wBar: $("w-bar"), wProgressText: $("w-progress-text"),
+  wActions: $("w-actions"), wError: $("w-error"),
+  draft: $("draft"), draftText: $("draft-text"), draftTags: $("draft-tags"),
+  draftActions: $("draft-actions"), draftMeta: $("draft-meta"),
 };
 
 const state = {
@@ -33,6 +39,8 @@ const state = {
   saving: Promise.resolve(),
   searchTimer: 0,
   deleteArmed: false,
+  writer: { state: "idle" },
+  job: null,        // { id, noteId, task, text } while the writing model works
 };
 
 // ---------- helpers ----------
@@ -270,6 +278,161 @@ function showAiStatus(st) {
   }
 }
 
+// ---------- writing model ----------
+
+const TASK_LABEL = { summary: "Summarize", title: "Suggest title", tags: "Suggest tags" };
+const MODEL_NAME = "Qwen2.5-0.5B";
+
+function showWriterStatus(st) {
+  state.writer = st;
+  el.wGet.hidden = st.state !== "missing";
+  el.wProgress.hidden = st.state !== "downloading";
+  el.wActions.hidden = st.state === "missing" || st.state === "downloading";
+  if (st.state === "downloading") {
+    el.wBar.style.width = `${Math.min(100, (st.done / st.total) * 100)}%`;
+    el.wProgressText.textContent = `Downloading ${mb(st.done)} of ${mb(st.total)} MB · once only`;
+  }
+  el.wError.hidden = st.state !== "error";
+  if (st.state === "error") el.wError.textContent = st.message;
+  if (st.state === "loading" && state.job) setDraftMeta("Loading the model…");
+  renderWriterButtons();
+}
+
+function renderWriterButtons() {
+  const running = state.job?.task;
+  el.writer.setAttribute("aria-busy", String(Boolean(running)));
+  for (const b of el.wActions.querySelectorAll("button")) {
+    const mine = b.dataset.task === running;
+    b.textContent = mine ? "Stop" : TASK_LABEL[b.dataset.task];
+    b.classList.toggle("stop", mine);
+    b.disabled = Boolean(running) && !mine;
+  }
+}
+
+function setDraftMeta(text) { el.draftMeta.textContent = text; }
+
+function clearDraft() {
+  el.draft.hidden = true;
+  el.draftText.textContent = "";
+  el.draftTags.replaceChildren();
+  el.draftActions.replaceChildren();
+  setDraftMeta("");
+}
+
+async function runTask(task) {
+  if (state.job) {
+    if (state.job.task === task) invoke("writer_stop", { job: state.job.id }).catch(() => {});
+    return;
+  }
+  if (!state.current) return;
+  await flushSave();
+  const noteId = state.current.id;
+  clearDraft();
+  el.draft.hidden = false;
+  el.draftText.classList.add("streaming");
+  setDraftMeta(state.writer.state === "ready" ? "Writing…" : "Loading the model…");
+  state.job = { id: null, noteId, task, text: "" };
+  renderWriterButtons();
+  try {
+    state.job.id = await invoke("writer_run", { id: noteId, task });
+  } catch (err) {
+    state.job = null;
+    renderWriterButtons();
+    setDraftMeta(`Couldn't start: ${err}`);
+  }
+}
+
+function onWriterOutput(out) {
+  const job = state.job;
+  if (!job || (job.id != null && out.job !== job.id)) return;
+  if (out.kind === "text") {
+    job.text += out.text;
+    if (job.noteId === state.current?.id) {
+      el.draftText.textContent = job.text;
+      setDraftMeta("Writing… press Stop to end early");
+    }
+    return;
+  }
+  state.job = null;
+  renderWriterButtons();
+  el.draftText.classList.remove("streaming");
+  if (job.noteId !== state.current?.id) return; // switched notes; drop it
+  if (out.kind === "error") {
+    el.draftText.textContent = "";
+    setDraftMeta(out.message);
+    return;
+  }
+  showDraft(out);
+}
+
+function draftButton(label, onClick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "btn small";
+  b.textContent = label;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function showDraft(out) {
+  const speed = out.seconds > 0 ? ` in ${out.seconds.toFixed(1)} s` : "";
+  const notes = [`Draft by ${MODEL_NAME}${speed}`];
+  if (out.stopped) notes.push("stopped early");
+  if (out.truncated) notes.push("read the first part of the note only");
+  notes.push("check it before keeping");
+  setDraftMeta(notes.join(" · "));
+  el.draftActions.replaceChildren();
+  el.draftTags.replaceChildren();
+
+  if (!out.text.trim()) {
+    el.draftText.textContent = "";
+    setDraftMeta(`${MODEL_NAME} had nothing to suggest for this note.`);
+    return;
+  }
+  if (out.task === "summary") {
+    el.draftText.textContent = out.text;
+    el.draftActions.append(
+      draftButton("Add to top of note", () => {
+        el.body.value = `${out.text}\n\n${el.body.value}`;
+        onEdit();
+        clearDraft();
+        toast("Summary added to the note");
+      }),
+      draftButton("Copy", async () => {
+        try { await navigator.clipboard.writeText(out.text); toast("Copied"); } catch { toast("Couldn't copy"); }
+      }),
+      draftButton("Discard", clearDraft),
+    );
+  } else if (out.task === "title") {
+    el.draftText.textContent = out.text;
+    el.draftActions.append(
+      draftButton("Use this title", () => {
+        el.title.value = out.text;
+        onEdit();
+        clearDraft();
+      }),
+      draftButton("Discard", clearDraft),
+    );
+  } else {
+    el.draftText.textContent = "";
+    for (const tag of out.tags) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip";
+      b.textContent = `#${tag}`;
+      b.title = `Add #${tag} to this note`;
+      b.addEventListener("click", () => {
+        const have = parseTags(el.tags.value);
+        if (!have.includes(tag)) { el.tags.value = formatTags([...have, tag]); onEdit(); }
+        b.remove();
+        if (!el.draftTags.children.length) clearDraft();
+      });
+      el.draftTags.append(b);
+    }
+    el.draftActions.append(draftButton("Discard", clearDraft));
+  }
+}
+
 function markCurrentInList() {
   for (const b of el.noteList.querySelectorAll(".item")) {
     b.setAttribute("aria-current", String(Number(b.dataset.id) === state.current?.id));
@@ -296,6 +459,8 @@ function showEditor(note) {
   el.related.replaceChildren();
   el.relatedEmpty.textContent = "";
   refreshRelated();
+  // A draft belongs to the note it was made for.
+  if (!state.job || state.job.noteId !== note.id) clearDraft();
 }
 
 function updateFooter() {
@@ -426,6 +591,11 @@ el.pin.addEventListener("click", togglePin);
 el.del.addEventListener("click", onDelete);
 el.search.addEventListener("input", onSearchInput);
 for (const b of el.modes.querySelectorAll("button")) b.addEventListener("click", () => setMode(b.dataset.mode));
+for (const b of el.wActions.querySelectorAll("button")) b.addEventListener("click", () => runTask(b.dataset.task));
+el.wDownload.addEventListener("click", () => {
+  showWriterStatus({ state: "downloading", done: 0, total: 491e6 });
+  invoke("writer_download").catch((err) => toast(`Couldn't download: ${err}`));
+});
 el.aiRetry.addEventListener("click", () => {
   showAiStatus({ state: "starting" });
   invoke("ai_retry").catch(() => {}).finally(pollAiStatus);
@@ -448,8 +618,15 @@ setInterval(updateFooter, 60000);
 (async function start() {
   // Subscribe first (and wait for it), then read the current state, so no
   // update can fall between the two.
-  try { await window.__TAURI__?.event?.listen("ai-status", (e) => showAiStatus(e.payload)); } catch { /* polled below */ }
+  try {
+    await Promise.all([
+      listen("ai-status", (e) => showAiStatus(e.payload)),
+      listen("writer-status", (e) => showWriterStatus(e.payload)),
+      listen("writer-output", (e) => onWriterOutput(e.payload)),
+    ]);
+  } catch { /* status is polled below */ }
   pollAiStatus();
+  invoke("writer_status").then(showWriterStatus, () => {});
   await Promise.all([refreshTags(), refreshList()]);
   const first = el.noteList.querySelector(".item");
   if (first) await openNote(Number(first.dataset.id));
