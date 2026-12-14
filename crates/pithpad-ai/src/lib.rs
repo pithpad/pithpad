@@ -17,8 +17,8 @@ mod qwen2;
 pub mod tasks;
 
 pub use download::{
-    model_by_id, EmbedSpec, ModelFile, ModelKind, ModelSpec, E5_SMALL, MINILM, QWEN25_05B,
-    QWEN25_15B, SEARCH_MODELS, WRITING_MODELS,
+    model_by_id, EmbedSpec, ModelFile, ModelKind, ModelSpec, E5_SMALL, LFM2_350M, MINILM,
+    PLEIAS_RAG_350M, QWEN25_05B, QWEN25_15B, QWEN3_06B, SEARCH_MODELS, WRITING_MODELS,
 };
 pub use embedder::{Chunk, Embedder};
 pub use error::{Error, Result};
