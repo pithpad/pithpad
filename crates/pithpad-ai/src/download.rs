@@ -47,6 +47,16 @@ pub enum ModelKind {
     Embedding(EmbedSpec),
     /// A Qwen2 chat model in GGUF form. Files: the .gguf, tokenizer.json.
     QwenGguf,
+    /// A Qwen3 chat model in GGUF form, run without its thinking step.
+    /// Files: the .gguf, tokenizer.json.
+    Qwen3Gguf,
+    /// A Liquid AI LFM2 chat model in GGUF form. Files: the .gguf,
+    /// tokenizer.json.
+    Lfm2Gguf,
+    /// Pleias-RAG: a Llama model trained to answer from given sources, with
+    /// its own prompt format. Files: config.json, tokenizer.json,
+    /// model.safetensors.
+    PleiasRag,
 }
 
 /// What differs between embedding models.
@@ -222,6 +232,78 @@ pub const QWEN25_15B: ModelSpec = ModelSpec {
     ],
     approx_bytes: 1_124_352_381,
     kind: ModelKind::QwenGguf,
+};
+
+/// Qwen3-0.6B-Instruct, 8-bit (Qwen publishes no 4-bit file). Being
+/// compared with Qwen2.5 (examples/ask_eval.rs); not offered in the app.
+pub const QWEN3_06B: ModelSpec = ModelSpec {
+    id: "qwen3-0.6b-q8_0@23749fe",
+    name: "Qwen3-0.6B",
+    about: "Newer Qwen, about the size of the default.",
+    files: &[
+        ModelFile {
+            repo: "Qwen/Qwen3-0.6B-GGUF",
+            revision: "23749fefcc72300e3a2ad315e1317431b06b590a",
+            name: "Qwen3-0.6B-Q8_0.gguf",
+        },
+        ModelFile {
+            repo: "Qwen/Qwen3-0.6B",
+            revision: "c1899de289a04d12100db370d81485cdf75e47ca",
+            name: "tokenizer.json",
+        },
+    ],
+    approx_bytes: 650_869_342,
+    kind: ModelKind::Qwen3Gguf,
+};
+
+/// LFM2-350M, 4-bit. Liquid AI's licence limits commercial use above a
+/// revenue threshold. Being compared; not offered in the app.
+pub const LFM2_350M: ModelSpec = ModelSpec {
+    id: "lfm2-350m-q4_k_m@8fdc9d5",
+    name: "LFM2-350M",
+    about: "Liquid AI's small model, quick on a CPU.",
+    files: &[
+        ModelFile {
+            repo: "LiquidAI/LFM2-350M-GGUF",
+            revision: "8fdc9d526b7ed346b19257551b05816c7912ecc2",
+            name: "LFM2-350M-Q4_K_M.gguf",
+        },
+        ModelFile {
+            repo: "LiquidAI/LFM2-350M",
+            revision: "f37d3f5c8c5484bc01dad379a595cf4c68c4e70e",
+            name: "tokenizer.json",
+        },
+    ],
+    approx_bytes: 234_041_802,
+    kind: ModelKind::Lfm2Gguf,
+};
+
+/// Pleias-RAG-350M: trained to answer from sources and cite them. Full
+/// precision (no quantized file is published). Being compared; not
+/// offered in the app.
+pub const PLEIAS_RAG_350M: ModelSpec = ModelSpec {
+    id: "pleias-rag-350m@db001b2",
+    name: "Pleias-RAG-350M",
+    about: "Made for answering from documents.",
+    files: &[
+        ModelFile {
+            repo: "PleIAs/Pleias-RAG-350M",
+            revision: "db001b29a33532583d14979c3c38ef04b6d59352",
+            name: "config.json",
+        },
+        ModelFile {
+            repo: "PleIAs/Pleias-RAG-350M",
+            revision: "db001b29a33532583d14979c3c38ef04b6d59352",
+            name: "tokenizer.json",
+        },
+        ModelFile {
+            repo: "PleIAs/Pleias-RAG-350M",
+            revision: "db001b29a33532583d14979c3c38ef04b6d59352",
+            name: "model.safetensors",
+        },
+    ],
+    approx_bytes: 709_653_555,
+    kind: ModelKind::PleiasRag,
 };
 
 /// Writing models offered in settings, smallest first.

@@ -257,12 +257,16 @@ impl Store {
                     let cut: String = text.chars().take(chars_per_note).collect();
                     format!("{}…", cut.trim_end())
                 } else {
+                    // Each piece keeps its own lines: joined into one, a
+                    // checklist item ran into the quote after it, and the
+                    // writing model missed the fact in it.
                     ranges
                         .iter()
                         .filter_map(|&(a, b)| text.get(a..b))
-                        .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+                        .map(keep_lines)
+                        .filter(|s| !s.is_empty())
                         .collect::<Vec<_>>()
-                        .join(" … ")
+                        .join("\n…\n")
                 }
             };
             out.push(AskSource {
@@ -544,6 +548,15 @@ impl Store {
     }
 }
 
+/// `s` with spaces tidied inside each line and blank lines dropped.
+fn keep_lines(s: &str) -> String {
+    s.lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The matched chunk as a one-line excerpt from the body. `None` when the
 /// stored range no longer fits the text (the note changed since indexing).
 fn passage(title: &str, body: &str, start: usize, end: usize) -> Option<String> {
@@ -616,6 +629,15 @@ fn from_blob(b: &[u8]) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn excerpt_pieces_keep_their_lines() {
+        assert_eq!(
+            keep_lines("- [ ] Imran benchmarks  speed before Friday\n\n> Typing must   never wait"),
+            "- [ ] Imran benchmarks speed before Friday\n> Typing must never wait"
+        );
+        assert_eq!(keep_lines(" \n \n"), "");
+    }
 
     #[test]
     fn blob_roundtrip() {

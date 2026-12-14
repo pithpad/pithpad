@@ -35,6 +35,9 @@ pub fn answer(
     sources: &[Source<'_>],
     on_text: impl FnMut(&str) -> bool,
 ) -> Result<(String, Generated)> {
+    if generator.is_pleias_rag() {
+        return answer_pleias(generator, question, sources, on_text);
+    }
     // Chosen by trying variants on real notes (examples/ask.rs).
     let system = "Answer the user's question from their notes below. Quote the facts closely \
                   and include who does what. Two or three sentences at most. If the notes don't \
@@ -55,6 +58,56 @@ pub fn answer(
     };
     let generated = generator.chat(system, &user, &opts, on_text)?;
     Ok((clean_summary(&generated.text), generated))
+}
+
+/// Pleias-RAG's own format (as in its library, Pleias-RAG-Library): the
+/// query and numbered sources between its tags. It reasons before
+/// answering, so it needs far more tokens than a chat model; only the
+/// answer comes back, without its `<ref>` tags.
+fn answer_pleias(
+    generator: &mut Generator,
+    question: &str,
+    sources: &[Source<'_>],
+    on_text: impl FnMut(&str) -> bool,
+) -> Result<(String, Generated)> {
+    let mut prompt = format!("<|query_start|>{}<|query_end|>\n", question.trim());
+    for (i, s) in sources.iter().enumerate() {
+        prompt.push_str(&format!(
+            "<|source_start|><|source_id|>{} {}\n{}<|source_end|>\n",
+            i + 1,
+            s.title.trim(),
+            s.text.trim()
+        ));
+    }
+    prompt.push_str("<|language_start|>\n");
+    let opts = GenOptions {
+        max_tokens: 1024,
+        repeat_penalty: 1.0,
+        ..Default::default()
+    };
+    let generated = generator.complete(&prompt, &opts, on_text)?;
+    Ok((clean_summary(&strip_refs(&generated.text)), generated))
+}
+
+/// Drops `<ref name="…">quoted text</ref>` citations from an answer.
+fn strip_refs(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<ref") {
+        out.push_str(&rest[..start]);
+        match rest[start..].find("</ref>") {
+            Some(end) => rest = &rest[start + end + "</ref>".len()..],
+            None => {
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace(" .", ".")
+        .replace(" ,", ",")
 }
 
 /// A sentence of the answer and the source sentence it rests on.
@@ -176,6 +229,15 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pleias_refs_are_dropped() {
+        assert_eq!(
+            strip_refs("Imran runs it <ref name=\"1\">Imran benchmarks tokens</ref>. Before Friday<ref name=\"1\">x</ref>."),
+            "Imran runs it. Before Friday."
+        );
+        assert_eq!(strip_refs("Open <ref name=\"2\">never closed"), "Open");
+    }
 
     #[test]
     fn splits_sentences_and_passage_joins() {
