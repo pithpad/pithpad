@@ -61,6 +61,10 @@
 
   // ---------- commands ----------
 
+  /** The date and time now, the way this computer writes them,
+   *  like "18 Dec 2026, 10:25". */
+  const nowText = () => new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
   const commands = {
     bold: () => chain().toggleBold().run(),
     italic: () => chain().toggleItalic().run(),
@@ -74,6 +78,13 @@
     codeBlock: () => chain().toggleCodeBlock().run(),
     horizontalRule: () => chain().setHorizontalRule().run(),
     image: () => imagePicker.click(),
+    dateTime: () => {
+      // A space first if the cursor is right after a word.
+      const { $from } = editor.state.selection;
+      const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 1), $from.parentOffset);
+      const text = (before && !/\s/.test(before) ? " " : "") + nowText();
+      chain().insertContent({ type: "text", text }).run();
+    },
     table: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
     addRow: () => chain().addRowAfter().run(),
     addColumn: () => chain().addColumnAfter().run(),
@@ -98,6 +109,13 @@
       : "p";
   }
 
+  // Every tool shows its name and shortcut on hover (with Mac keys on a Mac).
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const keys = (label) => mac ? label.replace(/Ctrl /g, "⌘").replace(/Alt /g, "⌥").replace(/Shift /g, "⇧") : label;
+  for (const b of document.querySelectorAll(".md-toolbar .tb, .md-pop .tb, #md-block")) {
+    const label = b.title || b.getAttribute("aria-label");
+    if (label) b.title = keys(label);
+  }
   for (const b of document.querySelectorAll("#md-toolbar [data-cmd], #md-bubble [data-cmd], #md-table-tools [data-cmd]")) {
     // Keep the selection: a button click must not take focus from the text.
     b.addEventListener("mousedown", (e) => e.preventDefault());
@@ -209,6 +227,7 @@
     { id: "blockquote", label: "Quote", hint: ">" },
     { id: "codeBlock", label: "Code block", hint: "```" },
     { id: "image", label: "Image", hint: "![]" },
+    { id: "dateTime", label: "Date and time", hint: "now", keywords: "today now" },
     { id: "table", label: "Table", hint: "| |" },
     { id: "horizontalRule", label: "Divider", hint: "---" },
   ];
@@ -225,7 +244,7 @@
 
   function updateSlash() {
     const q = sourceMode ? null : slashQuery();
-    const items = q ? blocks.filter((b) => b.label.toLowerCase().includes(q.text.trim())) : [];
+    const items = q ? blocks.filter((b) => `${b.label} ${b.keywords ?? ""}`.toLowerCase().includes(q.text.trim())) : [];
     if (!q || !items.length) return closeSlash();
     slash.open = true;
     if (slash.items.map((i) => i.id).join() !== items.map((i) => i.id).join()) slash.index = 0;

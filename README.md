@@ -30,7 +30,8 @@
 - **Formatted as you write.** Headings, bold, lists, checklists, links, quotes,
   code, tables and images look like the real thing, with a toolbar, a menu over selected
   text, and a "/" menu for blocks. Notes are still saved as plain Markdown,
-  and the **Markdown** button (Ctrl /) shows the text itself.
+  and the **Markdown** button (M↓, Ctrl /) shows the text itself. Hover over
+  any tool to see its name and shortcut.
 - **Images.** Paste or drop an image into a note, or add one from the
   toolbar. Images stay on this computer, next to your notes, and the AI
   never reads them.
@@ -147,7 +148,7 @@ starts. You can remove the old app with `sudo apt remove note-ai`.
 | Ctrl B / Ctrl I | Bold / italic |
 | Ctrl L | Add a link to the selected text |
 | Ctrl+click a link | Open it in your browser |
-| / at the start of a line | Insert a heading, list, checklist, quote, code block, image, table or divider |
+| / at the start of a line | Insert a heading, list, checklist, quote, code block, image, table, the date and time, or a divider |
 | Ctrl / | Switch between formatted view and Markdown |
 | Ctrl Z | Undo, including AI text added to a note |
 | Ctrl + / Ctrl − | Zoom in / out (also Ctrl and the mouse wheel) |

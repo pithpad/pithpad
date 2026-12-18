@@ -173,10 +173,24 @@ const NoteImage = (imageSrc) =>
         },
       };
     },
-  }).configure({ inline: true, allowBase64: false });
+  // data: images are let in so they can be saved as files (see localizeImages).
+  }).configure({ inline: true, allowBase64: true });
 
-/** Image files among those pasted or dropped. */
-const imageFiles = (transfer) => [...(transfer?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+/** Image files among those pasted or dropped. Some webviews (WebKitGTK)
+ *  list them only as items, not in `files`. */
+function imageFiles(transfer) {
+  const isImage = (f) => f && f.type.startsWith("image/");
+  const files = [...(transfer?.files ?? [])].filter(isImage);
+  if (files.length) return files;
+  return [...(transfer?.items ?? [])]
+    .filter((i) => i.kind === "file" && i.type.startsWith("image/"))
+    .map((i) => i.getAsFile())
+    .filter(isImage);
+}
+
+/** An image address that only lasts while the window is open: what a
+ *  webview gives for a pasted picture, or a picture inlined as data. */
+const isTemporarySrc = (src) => /^(blob:|data:image\/)/i.test(src ?? "");
 
 const extensions = (placeholder, imageSrc) => [
   StarterKit.configure({
@@ -272,6 +286,42 @@ export function createEditor({
     editor.chain().focus().insertContentAt(at, srcs.map((src) => ({ type: "image", attrs: { src } }))).run();
   };
   let onImageError = () => {};
+  // A pasted or dropped picture can arrive as HTML with a temporary
+  // blob: or data: address instead of a file (WebKitGTK on Linux does
+  // this). Such an image is saved as a file like any other, then its
+  // address becomes the saved path; one that can't be saved is removed,
+  // so a note never keeps an address that stops working.
+  const saving = new Set();
+  const setImageSrc = (temp, src) => {
+    if (editor.isDestroyed) return;
+    const { tr } = editor.state;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name !== "image" || node.attrs.src !== temp) return;
+      const at = tr.mapping.map(pos);
+      if (src) tr.setNodeMarkup(at, null, { ...node.attrs, src });
+      else tr.delete(at, at + node.nodeSize);
+    });
+    if (tr.docChanged) editor.view.dispatch(tr.setMeta("addToHistory", false));
+  };
+  const localizeImages = () => {
+    if (!saveImage || !editor.isEditable) return;
+    editor.state.doc.descendants((node) => {
+      const temp = node.attrs?.src;
+      if (node.type.name !== "image" || !isTemporarySrc(temp) || saving.has(temp)) return;
+      saving.add(temp);
+      (async () => {
+        let src = null;
+        try {
+          const blob = await (await fetch(temp)).blob();
+          src = await saveImage(new File([blob], "pasted", { type: blob.type || "image/png" }));
+        } catch (err) {
+          onImageError(err);
+        }
+        setImageSrc(temp, src);
+        saving.delete(temp);
+      })();
+    });
+  };
   const editor = new Editor({
     element,
     extensions: extensions(placeholder, imageSrc),
@@ -294,7 +344,11 @@ export function createEditor({
         return true;
       },
     },
-    onUpdate: () => { if (!quiet) onChange(); },
+    onUpdate: () => {
+      if (quiet) return;
+      onChange();
+      localizeImages();
+    },
     onSelectionUpdate: () => onSelection(),
     onFocus: () => onSelection(),
     onBlur: () => onSelection(),
