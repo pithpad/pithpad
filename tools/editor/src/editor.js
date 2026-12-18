@@ -4,9 +4,12 @@
 
 import { Editor, Extension } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
+import CodeBlock from "@tiptap/extension-code-block";
 import { TaskList, TaskItem } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
 import HardBreak from "@tiptap/extension-hard-break";
+import { Table, TableRow, TableHeader, TableCell } from "@tiptap/extension-table";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Markdown } from "tiptap-markdown";
 
 // Markdown reads "- a", "- b", "- [x] c" as one list, but the editor can't
@@ -50,6 +53,110 @@ const SplitMixedLists = Extension.create({
   },
 });
 
+// A fence must be longer than any run of backticks inside the code, or the
+// code's own ``` would end the block early.
+function fenceFor(code) {
+  const longest = Math.max(0, ...(code.match(/`+/g) ?? []).map((run) => run.length));
+  return "`".repeat(Math.max(3, longest + 1));
+}
+
+const codeBlockMarkdown = {
+  serialize(state, node) {
+    // In a tight list item the code follows its text with no blank line.
+    if (state.inTightList) state.flushClose(1);
+    const fence = fenceFor(node.textContent);
+    state.write(fence + (node.attrs.language || "") + "\n");
+    state.text(node.textContent, false);
+    state.ensureNewLine();
+    state.write(fence);
+    state.closeBlock(node);
+  },
+};
+
+// Inside a code block the text is code, not Markdown: copying gives the code
+// as it is (no \* escapes), and Tab indents instead of leaving the editor.
+const CodeBlockText = Extension.create({
+  name: "codeBlockText",
+  // Ahead of the Markdown clipboard, which would escape the code.
+  priority: 1000,
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey("codeBlockText"),
+        props: {
+          clipboardTextSerializer: (slice, view) => {
+            const { $from, $to } = view.state.selection;
+            if (!$from.parent.type.spec.code || !$from.sameParent($to)) return null;
+            return slice.content.textBetween(0, slice.content.size, "\n");
+          },
+        },
+      }),
+    ];
+  },
+  addKeyboardShortcuts() {
+    const inCode = () => this.editor.isActive("codeBlock");
+    return {
+      Tab: () => {
+        if (!inCode()) return false;
+        this.editor.view.dispatch(this.editor.state.tr.insertText("  "));
+        return true;
+      },
+      "Shift-Tab": () => {
+        if (!inCode()) return false;
+        const { state, view } = this.editor;
+        const { $from } = state.selection;
+        const lineStart = $from.start() + $from.parent.textBetween(0, $from.parentOffset).lastIndexOf("\n") + 1;
+        const spaces = /^ {0,2}/.exec(state.doc.textBetween(lineStart, $from.end()))[0].length;
+        if (spaces) view.dispatch(state.tr.delete(lineStart, lineStart + spaces));
+        return true;
+      },
+    };
+  },
+});
+
+// Markdown tables (GFM): a header row, then body rows, one line each.
+const tableMarkdown = {
+  serialize(state, table) {
+    const cellText = (cell) => {
+      // Render the cell on its own, then make it fit on one table line: a
+      // pipe would end the cell and a new line would end the row.
+      const start = state.out.length;
+      cell.forEach((block, _, i) => {
+        if (i) state.write(" ");
+        if (block.isTextblock) state.renderInline(block);
+        else state.text(block.textContent);
+      });
+      const text = state.out.slice(start);
+      state.out = state.out.slice(0, start);
+      return text.replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|").trim();
+    };
+    // Settle the blank line before the table and any quote or list marker
+    // first, so cellText doesn't take them back off.
+    if (state.inTightList) state.flushClose(1);
+    state.write("");
+    const rows = [];
+    table.forEach((row) => {
+      const cells = [];
+      row.forEach((cell) => cells.push(cellText(cell)));
+      rows.push(cells);
+    });
+    const width = Math.max(...rows.map((r) => r.length));
+    const line = (cells) => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? "").join(" | ")} |`;
+    const aligns = [];
+    table.firstChild.forEach((cell) => aligns.push(cell.attrs.align));
+    const rule = Array.from({ length: width }, (_, i) =>
+      ({ left: ":---", center: ":---:", right: "---:" })[aligns[i]] ?? "---");
+    state.write(line(rows[0]));
+    state.ensureNewLine();
+    state.write(`| ${rule.join(" | ")} |`);
+    for (const cells of rows.slice(1)) {
+      state.ensureNewLine();
+      state.write(line(cells));
+    }
+    state.closeBlock(table);
+  },
+};
+
 const extensions = (placeholder) => [
   StarterKit.configure({
     // Links open through the app (Ctrl+click), never inside its window.
@@ -57,7 +164,18 @@ const extensions = (placeholder) => [
     // Underline has no Markdown form.
     underline: false,
     hardBreak: false,
+    codeBlock: false,
   }),
+  CodeBlock.extend({
+    addStorage() {
+      return { markdown: codeBlockMarkdown };
+    },
+  }),
+  CodeBlockText,
+  Table.extend({ addStorage: () => ({ markdown: tableMarkdown }) }).configure({ renderWrapper: true }),
+  TableRow,
+  TableHeader,
+  TableCell,
   // With `breaks` on, a plain new line is a line break, so write one instead
   // of Markdown's "\" + new line.
   HardBreak.extend({

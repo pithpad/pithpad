@@ -213,6 +213,12 @@ textarea {
 .md-doc code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 0.88em; background: var(--raised); padding: 2px 6px; border-radius: 5px; }
 .md-doc pre { background: var(--surface); border-radius: 10px; padding: 14px 16px; overflow-x: auto; }
 .md-doc pre code { background: none; padding: 0; font-size: 14px; line-height: 22px; }
+.md-doc .tableWrapper { overflow-x: auto; }
+.md-doc table { border-collapse: collapse; table-layout: auto; width: auto !important; min-width: 0 !important; }
+.md-doc th, .md-doc td { border: 1px solid var(--control); padding: 6px 12px; vertical-align: top; min-width: 60px; position: relative; }
+.md-doc th { background: var(--surface); font-weight: 600; text-align: left; }
+.md-doc th > p, .md-doc td > p { margin: 0; }
+.md-doc .selectedCell { background: var(--hl-bg); }
 .md-doc hr { border: 0; border-top: 1px solid var(--control); margin: 20px 0; }
 .md-doc a { color: var(--text); text-decoration: underline; text-decoration-color: #777; text-underline-offset: 3px; cursor: text; }
 .md-doc strong { font-weight: 600; }
@@ -227,6 +233,8 @@ textarea {
 }
 .md-pop[hidden] { display: none; }
 .md-bubble { display: flex; }
+.md-table-pop { display: flex; align-items: center; gap: 2px; }
+.md-table-pop .tb:hover { background: #444240; }
 .md-bubble .md-bubble-tools { display: flex; gap: 2px; }
 .md-bubble .md-bubble-tools[hidden] { display: none; }
 .md-bubble .tb:hover, .md-bubble .tb[aria-pressed="true"] { background: #444240; }

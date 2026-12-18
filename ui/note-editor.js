@@ -6,7 +6,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const ui = {
-    host: $("md-editor"), toolbar: $("md-toolbar"), block: $("md-block"),
+    host: $("md-editor"), toolbar: $("md-toolbar"), block: $("md-block"), tableTools: $("md-table-tools"),
     source: $("md-source"), sourceToggle: $("md-source-toggle"),
     bubble: $("md-bubble"), bubbleTools: document.querySelector("#md-bubble .md-bubble-tools"),
     linkForm: $("md-link-form"), linkUrl: $("md-link-url"), linkRemove: $("md-link-remove"),
@@ -24,7 +24,7 @@
     element: ui.host,
     placeholder: "Start writing… Type / for headings, lists and more",
     onChange: () => { changed(); syncTools(); updateSlash(); },
-    onSelection: () => { syncTools(); updateBubble(); updateSlash(); },
+    onSelection: () => { updateBubble(); syncTools(); updateSlash(); },
   });
   const editor = md.editor;
   const chain = () => editor.chain().focus();
@@ -43,15 +43,22 @@
     blockquote: () => chain().toggleBlockquote().run(),
     codeBlock: () => chain().toggleCodeBlock().run(),
     horizontalRule: () => chain().setHorizontalRule().run(),
+    table: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+    addRow: () => chain().addRowAfter().run(),
+    addColumn: () => chain().addColumnAfter().run(),
+    deleteRow: () => chain().deleteRow().run(),
+    deleteColumn: () => chain().deleteColumn().run(),
+    deleteTable: () => chain().deleteTable().run(),
     h1: () => chain().setHeading({ level: 1 }).run(),
     h2: () => chain().setHeading({ level: 2 }).run(),
     h3: () => chain().setHeading({ level: 3 }).run(),
     p: () => chain().setParagraph().run(),
   };
   // Buttons whose pressed state follows the cursor.
-  const marks = ["bold", "italic", "strike", "code", "link", "bulletList", "orderedList", "taskList", "blockquote", "codeBlock"];
+  const marks = ["bold", "italic", "strike", "code", "link", "bulletList", "orderedList", "taskList", "blockquote", "codeBlock", "table"];
 
   function syncTools() {
+    updateTableTools();
     for (const b of document.querySelectorAll("#md-toolbar [data-cmd], #md-bubble [data-cmd]")) {
       if (marks.includes(b.dataset.cmd)) b.setAttribute("aria-pressed", String(editor.isActive(b.dataset.cmd)));
     }
@@ -60,7 +67,7 @@
       : "p";
   }
 
-  for (const b of document.querySelectorAll("#md-toolbar [data-cmd], #md-bubble [data-cmd]")) {
+  for (const b of document.querySelectorAll("#md-toolbar [data-cmd], #md-bubble [data-cmd], #md-table-tools [data-cmd]")) {
     // Keep the selection: a button click must not take focus from the text.
     b.addEventListener("mousedown", (e) => e.preventDefault());
     b.addEventListener("click", () => commands[b.dataset.cmd]?.());
@@ -68,6 +75,22 @@
   ui.block.addEventListener("change", () => commands[ui.block.value]?.());
 
   // ---------- menu over selected text, and links ----------
+
+  /** Row and column buttons, just above the table the cursor is in. */
+  function updateTableTools() {
+    const show = !sourceMode && editor.isFocused && editor.isEditable && editor.isActive("table") && ui.bubble.hidden;
+    if (!show) { ui.tableTools.hidden = true; return; }
+    const at = editor.view.domAtPos(editor.state.selection.from).node;
+    const table = (at.nodeType === Node.ELEMENT_NODE ? at : at.parentElement)?.closest(".tableWrapper, table");
+    if (!table) { ui.tableTools.hidden = true; return; }
+    ui.tableTools.hidden = false;
+    const box = table.getBoundingClientRect();
+    const h = ui.tableTools.offsetHeight + 6;
+    const view = ui.host.getBoundingClientRect();
+    // Above the table if it fits in the note's view, else below it.
+    const top = box.top - h >= view.top ? box.top - h : Math.min(box.bottom + 6, view.bottom - h);
+    place(ui.tableTools, top, box.left);
+  }
 
   function place(pop, top, left) {
     const box = pop.offsetParent?.getBoundingClientRect() ?? { top: 0, left: 0 };
@@ -83,6 +106,7 @@
     if (linkOpen) return;
     if (empty || !editor.isFocused || editor.isActive("codeBlock")) return hideBubble();
     ui.bubble.hidden = false;
+    ui.tableTools.hidden = true;
     const a = editor.view.coordsAtPos(from);
     const b = editor.view.coordsAtPos(to, -1);
     const mid = (Math.min(a.left, b.left) + Math.max(a.right, b.right)) / 2;
@@ -153,6 +177,7 @@
     { id: "taskList", label: "Checklist", hint: "[ ]" },
     { id: "blockquote", label: "Quote", hint: ">" },
     { id: "codeBlock", label: "Code block", hint: "```" },
+    { id: "table", label: "Table", hint: "| |" },
     { id: "horizontalRule", label: "Divider", hint: "---" },
   ];
   const slash = { open: false, items: [], index: 0, from: 0 };
@@ -284,6 +309,7 @@
     }
     hideBubble();
     closeSlash();
+    ui.tableTools.hidden = true;
     ui.source.hidden = !on;
     ui.host.hidden = on;
     ui.sourceToggle.setAttribute("aria-pressed", String(on));
@@ -293,8 +319,8 @@
   ui.sourceToggle.addEventListener("click", () => setSourceMode(!sourceMode));
   ui.source.addEventListener("input", changed);
 
-  document.addEventListener("scroll", hideBubble, true);
-  window.addEventListener("resize", () => { hideBubble(); closeSlash(); });
+  document.addEventListener("scroll", () => { hideBubble(); updateTableTools(); }, true);
+  window.addEventListener("resize", () => { hideBubble(); closeSlash(); updateTableTools(); });
 
   // ---------- what app.js uses ----------
 
@@ -306,6 +332,7 @@
     set value(text) {
       hideBubble();
       closeSlash();
+      ui.tableTools.hidden = true;
       original = text ?? "";
       edited = false;
       md.setMarkdown(original);

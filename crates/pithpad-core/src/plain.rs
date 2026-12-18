@@ -3,13 +3,43 @@
 //! This is for display only; stored notes and the search index keep the
 //! Markdown as written.
 
-/// Markdown as one line of plain text.
+/// Markdown as one line of plain text. Code inside a fence is kept as
+/// written: its `#` or `*` are code, not marks.
 pub(crate) fn plain(md: &str) -> String {
-    md.lines()
-        .map(strip_line)
-        .filter(|l| !l.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut fence: Option<(char, usize)> = None;
+    let mut out = Vec::new();
+    for line in md.lines() {
+        let t = line.trim();
+        match fence {
+            Some((c, n)) => {
+                if fence_at(t).is_some_and(|(c2, n2)| {
+                    c2 == c && n2 >= n && t.trim_start_matches(c).trim().is_empty()
+                }) {
+                    fence = None;
+                } else if !t.is_empty() {
+                    out.push(t.to_string());
+                }
+            }
+            None => {
+                if let Some(open) = fence_at(t) {
+                    fence = Some(open);
+                } else {
+                    let l = strip_line(line);
+                    if !l.is_empty() {
+                        out.push(l);
+                    }
+                }
+            }
+        }
+    }
+    out.join(" ")
+}
+
+/// The fence character and its length, if `t` starts a code fence.
+fn fence_at(t: &str) -> Option<(char, usize)> {
+    let c = t.chars().next().filter(|&c| c == '`' || c == '~')?;
+    let n = t.chars().take_while(|&x| x == c).count();
+    (n >= 3).then_some((c, n))
 }
 
 /// One line of Markdown without its block marks: headings, quotes, list
@@ -40,7 +70,44 @@ pub(crate) fn strip_line(line: &str) -> String {
             break;
         }
     }
+    if is_table_rule(s) {
+        return String::new();
+    }
+    if s.starts_with('|') {
+        return table_row(s);
+    }
     strip_inline(s)
+}
+
+/// A table's `| --- | :---: |` line.
+fn is_table_rule(s: &str) -> bool {
+    s.contains('|')
+        && s.contains('-')
+        && s.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
+}
+
+/// `| a | b |` -> "a · b". A `\|` inside a cell is text.
+fn table_row(s: &str) -> String {
+    let mut cells = Vec::new();
+    let mut cell = String::new();
+    let mut chars = s.chars().skip(1).peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                cell.push_str("\\|");
+                chars.next();
+            }
+            '|' => cells.push(std::mem::take(&mut cell)),
+            _ => cell.push(c),
+        }
+    }
+    cells.push(cell);
+    cells
+        .iter()
+        .map(|c| strip_inline(c.trim()))
+        .filter(|c| !c.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// Removes inline marks: `**bold**`, `*em*`, `_em_`, `~~strike~~`, `code`
@@ -144,6 +211,21 @@ mod tests {
     fn whole_notes_become_one_line() {
         let md = "Met with **Sara**.\n\n## To do\n\n- [x] call the [venue](https://v.example)\n\n```\ncargo run\n```";
         assert_eq!(plain(md), "Met with Sara. To do call the venue cargo run");
+    }
+
+    #[test]
+    fn code_is_kept_as_written() {
+        let md = "Run:\n\n```sh\n# build it\n- not a list\n```\n\nDone";
+        assert_eq!(plain(md), "Run: # build it - not a list Done");
+        let md = "````\n```\ninner\n```\n````\nafter";
+        assert_eq!(plain(md), "``` inner ``` after");
+    }
+
+    #[test]
+    fn tables_become_cells() {
+        let md = "| Model | Speed |\n| :--- | ---: |\n| **Qwen** | 42 \\| fast |\n|  | 7 |";
+        assert_eq!(plain(md), "Model · Speed Qwen · 42 | fast 7");
+        assert_eq!(strip_line("> | a | b |"), "a · b");
     }
 
     #[test]

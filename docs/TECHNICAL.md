@@ -76,7 +76,8 @@ Markdown into an editable document and back.
   menu, links and the Markdown source view. It gives `app.js` the same
   `value` / `focus()` / `input` interface the old text box had.
 - **What is kept as written:** text, line breaks (a single new line stays a
-  new line), lists, checklists, links, code blocks. A note's text is only
+  new line), lists, checklists, links, code blocks (a fence grows past any ``` inside the code),
+  tables (with column alignment; a `|` in a cell is written `\|`). A note's text is only
   rewritten when its body is edited; changing the title or tags saves the
   body exactly as loaded.
 - **What is normalised on edit:** `*` bullets become `-`, `_em_` becomes
