@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, OptionalExtension};
 
 use crate::error::Result;
+use crate::images::strip_images;
 use crate::model::{
     AskSource, ChunkVector, IndexStatus, MatchKind, NoteSummary, PendingEmbedding, RelatedNote,
     SearchHit, SearchMode,
@@ -30,7 +31,9 @@ const CANDIDATES: usize = 50;
 const SNIPPET_CHARS: usize = 180;
 
 /// The exact text embedded for a note. Chunk byte ranges refer to it.
+/// Images are left out: the AI never sees them.
 pub fn embedding_text(title: &str, body: &str) -> String {
+    let body = &strip_images(body);
     match (title.trim().is_empty(), body.trim().is_empty()) {
         (true, _) => body.to_string(),
         (false, true) => title.to_string(),
@@ -238,6 +241,7 @@ impl Store {
                     .query_row("SELECT title, body FROM notes WHERE id = ?1", [id], |r| {
                         Ok((r.get(0)?, r.get(1)?))
                     })?;
+            let body = strip_images(&body);
             let text = embedding_text(&title, &body);
             let excerpt = if text.chars().count() <= chars_per_note {
                 // Whole: the body (the title travels with the source).
@@ -560,6 +564,7 @@ fn keep_lines(s: &str) -> String {
 /// The matched chunk as a one-line excerpt from the body. `None` when the
 /// stored range no longer fits the text (the note changed since indexing).
 fn passage(title: &str, body: &str, start: usize, end: usize) -> Option<String> {
+    let body = &strip_images(body);
     let text = embedding_text(title, body);
     let body_start = text.len() - body.len();
     let from = start.max(body_start);

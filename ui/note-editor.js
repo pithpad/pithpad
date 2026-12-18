@@ -20,13 +20,43 @@
   const changed = () => { edited = true; listeners.forEach((f) => f()); };
   let sourceMode = false;
 
+  // ---------- images ----------
+
+  // Notes name images `images/<file>`; the window loads them from the app's
+  // pithpad-img protocol (or, in the browser preview, from the mock).
+  const tauri = window.__TAURI__?.core;
+  const imageSrc = (src) => {
+    if (!src?.startsWith("images/")) return src;
+    const name = src.slice("images/".length);
+    if (tauri) return tauri.convertFileSrc(name, "pithpad-img");
+    return window.__PITHPAD_MOCK__?.images?.get(src) ?? src;
+  };
+  const MAX_IMAGE_MB = 20;
+  async function saveImage(file) {
+    if (file.size > MAX_IMAGE_MB * 1024 * 1024) throw `That image is too large. Images can be up to ${MAX_IMAGE_MB} MB.`;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // Raw bytes, not JSON: a photo would be megabytes of numbers.
+    return (tauri?.invoke ?? window.__PITHPAD_MOCK__.invoke)("save_image", bytes);
+  }
+  const imagePicker = Object.assign(document.createElement("input"), {
+    type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", multiple: true, hidden: true,
+  });
+  document.body.append(imagePicker);
+  imagePicker.addEventListener("change", () => {
+    if (imagePicker.files.length) md.addImages(imagePicker.files);
+    imagePicker.value = "";
+  });
+
   const md = PithpadEditor.createEditor({
     element: ui.host,
+    saveImage,
+    imageSrc,
     placeholder: "Start writing… Type / for headings, lists and more",
     onChange: () => { changed(); syncTools(); updateSlash(); },
     onSelection: () => { updateBubble(); syncTools(); updateSlash(); },
   });
   const editor = md.editor;
+  md.onImageError = (err) => window.noteEditor.onImageError?.(String(err));
   const chain = () => editor.chain().focus();
 
   // ---------- commands ----------
@@ -43,6 +73,7 @@
     blockquote: () => chain().toggleBlockquote().run(),
     codeBlock: () => chain().toggleCodeBlock().run(),
     horizontalRule: () => chain().setHorizontalRule().run(),
+    image: () => imagePicker.click(),
     table: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
     addRow: () => chain().addRowAfter().run(),
     addColumn: () => chain().addColumnAfter().run(),
@@ -177,6 +208,7 @@
     { id: "taskList", label: "Checklist", hint: "[ ]" },
     { id: "blockquote", label: "Quote", hint: ">" },
     { id: "codeBlock", label: "Code block", hint: "```" },
+    { id: "image", label: "Image", hint: "![]" },
     { id: "table", label: "Table", hint: "| |" },
     { id: "horizontalRule", label: "Divider", hint: "---" },
   ];
@@ -277,7 +309,12 @@
       const blocks = content.firstChild?.isInline ? [schema.nodes.paragraph.create(null, content)] : content;
       markdown = editor.storage.markdown.serializer.serialize(schema.topNodeType.create(null, blocks)).trim();
     } catch { /* plain text below */ }
-    return text ? { from, to, text, markdown: markdown || text } : null;
+    // Images aren't sent to the model; they go back in after its text.
+    const images = [];
+    editor.state.doc.nodesBetween(from, to, (node) => {
+      if (node.type.name === "image") images.push({ type: "image", attrs: { ...node.attrs } });
+    });
+    return text ? { from, to, text, markdown: markdown || text, images } : null;
   }
 
   /** True if the text `sel` was made from is still where it was. */
@@ -354,11 +391,25 @@
     addEventListener(type, f) { if (type === "input") listeners.push(f); },
     /** Set by app.js: called with ("grammar" | "list", selection). */
     onRewrite: null,
+    /** Set by app.js: called with a message when an image can't be added. */
+    onImageError: null,
     /** Puts Markdown in place of a selection, as one undoable step.
      *  False if that text has changed since. */
     replaceSelection(sel, text) {
       if (!stillThere(sel)) return false;
-      editor.chain().focus().insertContentAt({ from: sel.from, to: sel.to }, text).run();
+      // The new text, then any images the selection held, so a rewrite
+      // never loses one. One step: Ctrl Z undoes both.
+      editor.chain().focus().insertContentAt({ from: sel.from, to: sel.to }, text)
+        .command(({ tr }) => {
+          if (!sel.images?.length) return true;
+          const at = tr.mapping.map(sel.to);
+          const $at = tr.doc.resolve(at);
+          const after = $at.depth > 0 ? $at.after(1) : at;
+          const para = editor.schema.nodes.paragraph.create(null, sel.images.map((i) => editor.schema.nodeFromJSON(i)));
+          tr.insert(after, para);
+          return true;
+        })
+        .run();
       return true;
     },
     /** Adds Markdown after the block the selection ends in. */

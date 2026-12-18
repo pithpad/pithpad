@@ -43,4 +43,8 @@ window.CASES = [
   { name: "table between paragraphs", md: "Before\n\n| a |\n| --- |\n| 1 |\n\nAfter" },
   { name: "table in a quote", md: "> | a | b |\n> | --- | --- |\n> | 1 | 2 |" },
   { name: "table, short rows filled", md: "| a | b |\n| --- | --- |\n| 1 |", expect: "| a | b |\n| --- | --- |\n| 1 |  |" },
+  { name: "image on its own line", md: "Before\n\n![a cat](images/3f9a.png)\n\nAfter" },
+  { name: "image inside text", md: "see ![](images/3f9a.png) here" },
+  { name: "image in a list", md: "- one\n- ![chart](images/ab.png)" },
+  { name: "image with a web address", md: "![logo](https://example.com/logo.png)" },
 ];

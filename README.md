@@ -28,9 +28,12 @@
 - **Write notes, and they save as you type.** Add `#tags`, pin the notes that
   matter, and find anything with search (Ctrl K).
 - **Formatted as you write.** Headings, bold, lists, checklists, links, quotes,
-  code and tables look like the real thing, with a toolbar, a menu over selected
+  code, tables and images look like the real thing, with a toolbar, a menu over selected
   text, and a "/" menu for blocks. Notes are still saved as plain Markdown,
   and the **Markdown** button (Ctrl /) shows the text itself.
+- **Images.** Paste or drop an image into a note, or add one from the
+  toolbar. Images stay on this computer, next to your notes, and the AI
+  never reads them.
 - **Search finds what you meant, not only the words you typed.** Searching for
   "laptop speed" also finds a note about a ThinkPad benchmark.
 - **Related notes.** Under each note, Pithpad lists the notes closest to it in
@@ -144,7 +147,7 @@ starts. You can remove the old app with `sudo apt remove note-ai`.
 | Ctrl B / Ctrl I | Bold / italic |
 | Ctrl L | Add a link to the selected text |
 | Ctrl+click a link | Open it in your browser |
-| / at the start of a line | Insert a heading, list, checklist, quote, code block, table or divider |
+| / at the start of a line | Insert a heading, list, checklist, quote, code block, image, table or divider |
 | Ctrl / | Switch between formatted view and Markdown |
 | Ctrl Z | Undo, including AI text added to a note |
 | Ctrl + / Ctrl − | Zoom in / out (also Ctrl and the mouse wheel) |

@@ -97,6 +97,29 @@ Markdown into an editable document and back.
 - Links open in the browser on Ctrl+click through the `open_link` command,
   which accepts only `http`, `https` and `mailto` addresses.
 
+### Images
+
+- A pasted, dropped or picked image is sent to `save_image` as raw bytes
+  (not JSON). The app checks it is PNG, JPEG, GIF or WebP by its first
+  bytes (no SVG: it can carry scripts), at most 20 MB, and saves it as
+  `<data dir>/images/<sha256>.<ext>`. The same image twice is one file.
+- The note holds plain Markdown, `![alt](images/<name>)`. The editor keeps
+  that path in the document and only shows the image from
+  `pithpad-img://localhost/<name>` (`http://pithpad-img.localhost/` on
+  Windows), a protocol that serves names of exactly that form from the
+  images folder and nothing else. The rendered `<img>` carries the path in
+  `data-src`, so copy and paste inside a note keeps it.
+- At start-up, image files that no note, note in the trash, or saved
+  version names are deleted (`Store::referenced_images`).
+- **The AI never sees images.** `strip_images` (pithpad-core) takes
+  `![…](…)` out, alt text included, of: the text that is embedded
+  (`embedding_text`), so search by meaning, related notes and Ask's
+  excerpts; the note given to summarize, title and tags; and a selection
+  sent to be rewritten. A rewrite that replaces a selection puts the
+  selection's images back after the new text. Text without images comes
+  out unchanged, so those notes keep their embeddings. Word search still
+  finds an image's alt text, and previews leave images out.
+
 ## Search by meaning
 
 On first start the app downloads `sentence-transformers/all-MiniLM-L6-v2`

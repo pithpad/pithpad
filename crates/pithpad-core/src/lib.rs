@@ -8,6 +8,7 @@
 
 mod error;
 mod history;
+mod images;
 mod index;
 mod model;
 mod plain;
@@ -17,6 +18,7 @@ mod tags;
 
 pub use error::{Error, Result};
 pub use history::{TRASH_DAYS, VERSION_GAP_MS, VERSION_LIMIT};
+pub use images::{image_names, is_image_name, strip_images, IMAGE_DIR, IMAGE_EXTENSIONS};
 pub use index::{content_hash, embedding_text, MIN_SIMILARITY};
 pub use model::{
     AskSource, ChunkVector, IndexStatus, MatchKind, Note, NoteSummary, NoteUpdate, NoteVersion,

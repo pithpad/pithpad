@@ -672,6 +672,7 @@ async function runRewrite(task, sel) {
   }
 }
 el.body.onRewrite = runRewrite;
+el.body.onImageError = (msg) => toast(`Couldn't add the image: ${msg}`);
 
 function onWriterOutput(out) {
   if (window.onAskOutput?.(out)) return; // a question, not a note job

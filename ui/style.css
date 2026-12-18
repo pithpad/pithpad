@@ -176,7 +176,9 @@ textarea {
 }
 .md-toolbar select:hover:not(:disabled) { background-color: var(--raised); }
 .md-toolbar select option { background: var(--surface); }
-.md-sep { width: 1px; height: 18px; background: var(--raised); margin: 0 4px; }
+.md-sep { width: 1px; height: 18px; background: var(--raised); margin: 0 3px; }
+.md-toolbar .tb:not(.wide) { width: 30px; }
+.md-toolbar .md-sep { margin: 0 2px; }
 .tb {
   display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
   border: 0; border-radius: 8px; background: transparent; color: #d6d3ce; cursor: pointer; font-size: 15px;
@@ -219,6 +221,9 @@ textarea {
 .md-doc th { background: var(--surface); font-weight: 600; text-align: left; }
 .md-doc th > p, .md-doc td > p { margin: 0; }
 .md-doc .selectedCell { background: var(--hl-bg); }
+.md-doc img { max-width: 100%; height: auto; border-radius: 6px; vertical-align: bottom; }
+.md-doc img.ProseMirror-selectednode { outline: 2px solid var(--hl); outline-offset: 2px; }
+.md-doc img.ProseMirror-separator { border-radius: 0; }
 .md-doc hr { border: 0; border-top: 1px solid var(--control); margin: 20px 0; }
 .md-doc a { color: var(--text); text-decoration: underline; text-decoration-color: #777; text-underline-offset: 3px; cursor: text; }
 .md-doc strong { font-weight: 600; }

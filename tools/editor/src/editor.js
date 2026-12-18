@@ -8,6 +8,7 @@ import CodeBlock from "@tiptap/extension-code-block";
 import { TaskList, TaskItem } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
 import HardBreak from "@tiptap/extension-hard-break";
+import Image from "@tiptap/extension-image";
 import { Table, TableRow, TableHeader, TableCell } from "@tiptap/extension-table";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Markdown } from "tiptap-markdown";
@@ -157,7 +158,27 @@ const tableMarkdown = {
   },
 };
 
-const extensions = (placeholder) => [
+// Images sit in the text as Markdown has them (`![alt](images/…)`). The
+// note keeps the path as written; `imageSrc` turns it into an address the
+// window can load, and `data-src` carries the path through copy and paste.
+const NoteImage = (imageSrc) =>
+  Image.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        src: {
+          default: null,
+          parseHTML: (el) => el.getAttribute("data-src") ?? el.getAttribute("src"),
+          renderHTML: (attrs) => (attrs.src ? { src: imageSrc(attrs.src), "data-src": attrs.src } : {}),
+        },
+      };
+    },
+  }).configure({ inline: true, allowBase64: false });
+
+/** Image files among those pasted or dropped. */
+const imageFiles = (transfer) => [...(transfer?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+
+const extensions = (placeholder, imageSrc) => [
   StarterKit.configure({
     // Links open through the app (Ctrl+click), never inside its window.
     link: { openOnClick: false, autolink: true, linkOnPaste: true, HTMLAttributes: { rel: "noopener noreferrer", target: null } },
@@ -172,6 +193,7 @@ const extensions = (placeholder) => [
     },
   }),
   CodeBlockText,
+  NoteImage(imageSrc),
   Table.extend({ addStorage: () => ({ markdown: tableMarkdown }) }).configure({ renderWrapper: true }),
   TableRow,
   TableHeader,
@@ -226,15 +248,52 @@ const markdownOf = (editor) => editor.storage.markdown.getMarkdown().replace(/\s
 
 /**
  * Makes an editor inside `element`. `onChange` runs after the person edits,
- * not when the app replaces the content.
+ * not when the app replaces the content. `saveImage(file)` stores a pasted
+ * or dropped image and resolves to the path the note uses for it;
+ * `imageSrc(path)` is the address to show that path from.
  */
-export function createEditor({ element, placeholder = "", onChange = () => {}, onSelection = () => {} }) {
+export function createEditor({
+  element, placeholder = "", onChange = () => {}, onSelection = () => {},
+  saveImage = null, imageSrc = (src) => src,
+}) {
   let quiet = false;
+  // Saves each image, then puts them in at `pos`, in order, as one step.
+  const addImages = async (files, pos) => {
+    const srcs = [];
+    for (const file of files) {
+      try {
+        srcs.push(await saveImage(file));
+      } catch (err) {
+        onImageError(err);
+      }
+    }
+    if (!srcs.length || editor.isDestroyed) return;
+    const at = Math.min(pos ?? editor.state.selection.from, editor.state.doc.content.size);
+    editor.chain().focus().insertContentAt(at, srcs.map((src) => ({ type: "image", attrs: { src } }))).run();
+  };
+  let onImageError = () => {};
   const editor = new Editor({
     element,
-    extensions: extensions(placeholder),
+    extensions: extensions(placeholder, imageSrc),
     content: "",
-    editorProps: { attributes: { class: "md-doc", spellcheck: "true", "aria-label": "Note", role: "textbox", "aria-multiline": "true" } },
+    editorProps: {
+      attributes: { class: "md-doc", spellcheck: "true", "aria-label": "Note", role: "textbox", "aria-multiline": "true" },
+      handlePaste(view, event) {
+        const files = imageFiles(event.clipboardData);
+        if (!files.length || !saveImage || !view.editable || view.state.selection.$from.parent.type.spec.code) return false;
+        event.preventDefault();
+        addImages(files);
+        return true;
+      },
+      handleDrop(view, event, _slice, moved) {
+        const files = imageFiles(event.dataTransfer);
+        if (moved || !files.length || !saveImage || !view.editable) return false;
+        event.preventDefault();
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        addImages(files, at?.pos);
+        return true;
+      },
+    },
     onUpdate: () => { if (!quiet) onChange(); },
     onSelectionUpdate: () => onSelection(),
     onFocus: () => onSelection(),
@@ -258,6 +317,10 @@ export function createEditor({ element, placeholder = "", onChange = () => {}, o
       editor.chain().insertContentAt(0, md).run();
     },
     focus: (where = "end") => editor.commands.focus(where),
+    /** Saves image files and puts them in at the cursor. */
+    addImages: (files) => addImages([...files]),
+    /** Called with the error when an image can't be saved. */
+    set onImageError(f) { onImageError = f; },
     isEmpty: () => editor.isEmpty,
     destroy: () => editor.destroy(),
   };

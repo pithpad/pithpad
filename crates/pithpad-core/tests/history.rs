@@ -226,3 +226,29 @@ fn an_old_database_gains_trash_and_history() {
     drop(s); // Windows can't delete an open database
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn referenced_images_cover_trash_and_versions() {
+    let name = |c: &str| format!("{}.png", c.repeat(64));
+    let mut s = Store::open_in_memory().unwrap();
+    let live = s
+        .create_note("a", &format!("![](images/{})", name("a")), &[])
+        .unwrap();
+    let trashed = s
+        .create_note("b", &format!("![](images/{})", name("b")), &[])
+        .unwrap();
+    s.trash_note(trashed.id).unwrap();
+    s.save_version(live.id, "test").unwrap();
+    s.update_note(
+        live.id,
+        NoteUpdate {
+            body: Some("no images now".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let used = s.referenced_images().unwrap();
+    assert!(used.contains(&name("a")), "kept by the saved version");
+    assert!(used.contains(&name("b")), "kept by the note in the trash");
+    assert_eq!(used.len(), 2);
+}

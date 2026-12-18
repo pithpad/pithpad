@@ -5,6 +5,7 @@ mod ai;
 mod commands;
 mod downloads;
 mod idle;
+mod images;
 mod settings;
 mod writer;
 
@@ -48,12 +49,26 @@ fn main() {
     let saved = settings::data_dir().map(|d| settings::read(&d.join("settings.json")));
     pithpad_ai::configure_threads(saved.and_then(|s| s.threads));
     tauri::Builder::default()
+        .register_uri_scheme_protocol(images::SCHEME, |ctx, request| {
+            match ctx.app_handle().path().app_data_dir() {
+                Ok(dir) => images::serve(&dir, &request),
+                Err(_) => tauri::http::Response::builder()
+                    .status(500)
+                    .body(std::borrow::Cow::Borrowed(&[][..]))
+                    .unwrap(),
+            }
+        })
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let mut store = Store::open(dir.join("notes.db"))?;
             // Notes past their days in the trash go for good.
             store.purge_trash(now_ms())?;
+            // Images no note or saved version names any more go too.
+            // Skipped if the notes can't be read: never delete on a guess.
+            if let Ok(used) = store.referenced_images() {
+                images::remove_unused(&dir, &used);
+            }
             if store.count_notes()? == 0 && store.count_trash()? == 0 {
                 store.create_note("Welcome to Pithpad", WELCOME_BODY, &["start".to_string()])?;
             }
@@ -91,6 +106,7 @@ fn main() {
             commands::restore_version,
             commands::search_notes,
             commands::list_tags,
+            commands::save_image,
             commands::related_notes,
             commands::ai_status,
             commands::ai_retry,

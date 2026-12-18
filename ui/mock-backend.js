@@ -199,7 +199,16 @@ if (!window.__TAURI__) {
   const listeners = {};
   const emit = (name, payload) => (listeners[name] || []).forEach((cb) => cb({ payload }));
 
+  // Pasted images live as blob URLs until reload.
+  const images = new Map();
+  commands.save_image = (bytes) => {
+    const src = `images/mock-${images.size + 1}.png`;
+    images.set(src, URL.createObjectURL(new Blob([bytes])));
+    return src;
+  };
+
   window.__PITHPAD_MOCK__ = {
+    images,
     async invoke(cmd, args = {}) {
       if (!commands[cmd]) throw `unknown command ${cmd}`;
       return clone(commands[cmd](args));

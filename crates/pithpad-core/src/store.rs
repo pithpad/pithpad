@@ -299,6 +299,12 @@ impl Store {
         )?)
     }
 
+    /// Names of the image files any note, trashed note or saved version
+    /// refers to. Files not named here can be deleted.
+    pub fn referenced_images(&self) -> Result<std::collections::HashSet<String>> {
+        crate::images::referenced_images(&self.conn)
+    }
+
     fn tags_of(&self, id: i64) -> Result<Vec<String>> {
         // Alphabetical, matching the order `list_notes` shows.
         let mut stmt = self

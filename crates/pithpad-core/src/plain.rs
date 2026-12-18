@@ -36,7 +36,7 @@ pub(crate) fn plain(md: &str) -> String {
 }
 
 /// The fence character and its length, if `t` starts a code fence.
-fn fence_at(t: &str) -> Option<(char, usize)> {
+pub(crate) fn fence_at(t: &str) -> Option<(char, usize)> {
     let c = t.chars().next().filter(|&c| c == '`' || c == '~')?;
     let n = t.chars().take_while(|&x| x == c).count();
     (n >= 3).then_some((c, n))
@@ -125,9 +125,10 @@ pub(crate) fn strip_inline(s: &str) -> String {
                 i += 2;
                 continue;
             }
+            // Images show nothing in a preview: their alt text is rarely
+            // written for reading.
             '!' if chars.get(i + 1) == Some(&'[') => {
-                if let Some((text, next)) = link_at(&chars, i + 1) {
-                    out.push_str(&strip_inline(&text));
+                if let Some((_, next)) = link_at(&chars, i + 1) {
                     i = next;
                     continue;
                 }
@@ -173,7 +174,7 @@ pub(crate) fn strip_inline(s: &str) -> String {
 }
 
 /// `[text](url)` starting at `open`: the text and the index after `)`.
-fn link_at(chars: &[char], open: usize) -> Option<(String, usize)> {
+pub(crate) fn link_at(chars: &[char], open: usize) -> Option<(String, usize)> {
     let close = (open + 1..chars.len()).find(|&j| chars[j] == ']')?;
     if chars.get(close + 1) != Some(&'(') {
         return None;
@@ -255,7 +256,10 @@ mod tests {
             strip_inline("see the [candle repo](https://x.y/z) now"),
             "see the candle repo now"
         );
-        assert_eq!(strip_inline("![a diagram](d.png)"), "a diagram");
+        assert_eq!(
+            strip_inline("see ![a diagram](images/d.png) here"),
+            "see  here"
+        );
     }
 
     #[test]

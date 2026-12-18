@@ -431,6 +431,8 @@ impl Writer {
         text: &str,
     ) -> Result<(WriterOutput, Option<f64>), String> {
         let kind = task.rewrite().ok_or("not a rewrite")?;
+        // Images never reach the model; the UI puts any back after the result.
+        let text = &pithpad_core::strip_images(text);
         if text.trim().is_empty() {
             return Err("Select some text first.".into());
         }
@@ -502,7 +504,9 @@ impl Writer {
             let tags = store.list_tags().map_err(|e| e.to_string())?;
             (note, tags.into_iter().map(|t| t.tag).collect::<Vec<_>>())
         };
-        if note.title.trim().is_empty() && note.body.trim().is_empty() {
+        // The writing model gets the text only, never images.
+        let body = pithpad_core::strip_images(&note.body);
+        if note.title.trim().is_empty() && body.trim().is_empty() {
             return Err("This note is empty. Write something first.".into());
         }
         let model = self.ensure_loaded(app, models_dir)?;
@@ -519,7 +523,7 @@ impl Writer {
         );
         let input = NoteInput {
             title: &note.title,
-            body: &note.body,
+            body: &body,
             tags: &note.tags,
             vault_tags: &vault_tags,
         };

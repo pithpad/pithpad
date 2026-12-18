@@ -219,6 +219,16 @@ pub fn writer_stop(writer: State<'_, Arc<Writer>>, job: u64) {
     writer.stop(job);
 }
 
+/// Saves the image sent as the request's raw bytes; returns the path the
+/// note uses for it (`images/<name>`).
+#[tauri::command]
+pub fn save_image(app: AppHandle, request: tauri::ipc::Request<'_>) -> CmdResult<String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected the image's bytes".into());
+    };
+    crate::images::save(&data_dir(&app)?, bytes)
+}
+
 #[tauri::command]
 pub fn list_tags(state: State<'_, AppState>) -> CmdResult<Vec<TagCount>> {
     with_store(&state, |s| s.list_tags())

@@ -371,3 +371,17 @@ fn clearing_the_index_queues_every_note_again() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn images_never_reach_the_ai() {
+    let img = format!("![a cat](images/{}.png)", "ab".repeat(32));
+    let mut s = Store::open_in_memory().unwrap();
+    s.create_note("Groceries", &format!("eggs, coffee\n\n{img}\n\nbread"), &[])
+        .unwrap();
+    let jobs = s.next_to_embed(MODEL, 8).unwrap();
+    assert_eq!(jobs[0].text, "Groceries\n\neggs, coffee\n\nbread");
+    index_all(&mut s);
+    let src = s.ask_sources("coffee", None, MODEL, 4, 120).unwrap();
+    assert_eq!(src[0].excerpt, "eggs, coffee\n\nbread");
+    assert!(!embedding_text("t", &img).contains("images/"));
+}
