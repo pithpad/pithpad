@@ -106,7 +106,7 @@ On a Mac, use ⌘ where this guide says Ctrl.
 **Ubuntu, Debian, Linux Mint, Pop!_OS:** download the `.deb` file, then run:
 
 ```sh
-sudo apt install ./Pithpad_0.3.5_amd64.deb
+sudo apt install ./Pithpad_0.3.6_amd64.deb
 ```
 
 Pithpad then appears in your app menu.
@@ -114,8 +114,8 @@ Pithpad then appears in your app menu.
 **Any other Linux:** download the `.AppImage` file, then run:
 
 ```sh
-chmod +x Pithpad_0.3.5_amd64.AppImage
-./Pithpad_0.3.5_amd64.AppImage
+chmod +x Pithpad_0.3.6_amd64.AppImage
+./Pithpad_0.3.6_amd64.AppImage
 ```
 
 **Upgrading from NoteAI 0.1?** Pithpad used to be called NoteAI. Your notes,

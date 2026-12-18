@@ -305,8 +305,8 @@ cargo install tauri-cli --version "^2" --locked
 cargo tauri build
 ```
 
-This writes `target/release/bundle/deb/Pithpad_0.3.5_amd64.deb` and
-`target/release/bundle/appimage/Pithpad_0.3.5_amd64.AppImage`. Models are not
+This writes `target/release/bundle/deb/Pithpad_0.3.6_amd64.deb` and
+`target/release/bundle/appimage/Pithpad_0.3.6_amd64.AppImage`. Models are not
 inside the installer; the app downloads the ones you pick.
 
 ## Releasing

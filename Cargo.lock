@@ -2777,7 +2777,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pithpad"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "dirs",
  "pithpad-ai",
@@ -2791,7 +2791,7 @@ dependencies = [
 
 [[package]]
 name = "pithpad-ai"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -2805,7 +2805,7 @@ dependencies = [
 
 [[package]]
 name = "pithpad-core"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "rusqlite",
  "serde",
