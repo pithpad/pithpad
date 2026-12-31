@@ -142,6 +142,7 @@ if (!window.__TAURI__) {
         { id: "minilm", name: "all-MiniLM-L6-v2", about: "English. Small and quick.", bytes: 91e6, downloaded: true, on_disk: 91e6 },
         { id: "e5", name: "multilingual-e5-small", about: "About 100 languages. Slower to index.", bytes: 488e6, downloaded: false, on_disk: 0 },
       ],
+      speech_models: [{ id: "tinyasr-en", name: "TinyASR English", about: "English, with punctuation. About 100 MB of memory while in use.", bytes: 35.3e6, downloaded: window.__PITHPAD_MOCK__.speech !== false, on_disk: 0 }],
       threads: 8, cpus: 16, default_threads: 8, memory_available: 6.1e9,
       models_dir: "browser preview", notes_file: "browser preview (nothing is saved)",
       models_bytes: 589e6, notes_bytes: 0, downloads: [],
@@ -194,7 +195,7 @@ if (!window.__TAURI__) {
   };
   let lastJob = 0;
   let mockZoom = 1;
-  const mockSettings = { writing_model: "qwen-0.5", search_model: "minilm", threads: null, load_on_first_use: true, free_when_idle: true, last_speed: { model: "Qwen2.5-0.5B", tokens_per_second: 38, threads: 8 } };
+  const mockSettings = { writing_model: "qwen-0.5", search_model: "minilm", threads: null, load_on_first_use: true, free_when_idle: true, capture_shortcut: "CommandOrControl+Shift+Space", keep_running: true, last_speed: { model: "Qwen2.5-0.5B", tokens_per_second: 38, threads: 8 } };
   const stopped = new Set();
   const listeners = {};
   const emit = (name, payload) => (listeners[name] || []).forEach((cb) => cb({ payload }));
@@ -206,6 +207,41 @@ if (!window.__TAURI__) {
     images.set(src, URL.createObjectURL(new Blob([bytes])));
     return src;
   };
+
+  // Quick capture: a rough stand-in for pithpad_core::split_capture.
+  commands.capture_save = ({ text }) => {
+    const tags = [];
+    const lines = text.split("\n").map((l) => l.replace(/(^|\s)#([\p{L}][\p{L}\p{N}_/-]*)(?=\s|$)/gu, (_, sp, t) => { tags.push(t); return ""; }).trimEnd());
+    const kept = lines.filter((l, i) => l.trim() || !text.split("\n")[i].trim());
+    while (kept.length && !kept[0].trim()) kept.shift();
+    const title = (kept.shift() || "").replace(/^#+\s*/, "").trim();
+    const body = kept.join("\n").trim();
+    if (!title && !body) throw "Nothing to save yet.";
+    add(title, body, normAll(tags), 0);
+    const note = notes[notes.length - 1];
+    emit("note-captured", note.id);
+    return note;
+  };
+  // Voice typing: a canned sentence, word by word, until stopped.
+  let speaking = null;
+  commands.dictation_status = () => ({ id: "tinyasr-en", bytes: 35.3e6, downloaded: window.__PITHPAD_MOCK__.speech !== false });
+  commands.dictation_start = ({ job }) => {
+    const words = "Remember to ask Sara about the sync plan before Friday.".split(" ");
+    let n = 0;
+    const say = (m) => emit("dictation", { job, ...m });
+    setTimeout(() => say({ kind: "listening" }), 50);
+    const timer = setInterval(() => {
+      n++;
+      if (n > words.length) { say({ kind: "text", text: words.join(" "), open: "" }); n = 0; }
+      else say({ kind: "text", text: "", open: words.slice(0, n).join(" ") });
+    }, 120);
+    speaking = { job, end: () => { clearInterval(timer); if (n) say({ kind: "text", text: words.slice(0, n).join(" "), open: "" }); say({ kind: "done" }); } };
+    return null;
+  };
+  commands.dictation_stop = ({ job }) => { if (speaking?.job === job) { const s = speaking; speaking = null; setTimeout(s.end, 60); } return null; };
+  commands.capture_close = () => { window.__PITHPAD_MOCK__.closed = (window.__PITHPAD_MOCK__.closed || 0) + 1; return null; };
+  commands.capture_open_note = ({ id }) => { emit("open-note", id); return null; };
+  commands.capture_info = () => ({ wayland: true, command: "pithpad --capture", tray: true, mac: false });
 
   window.__PITHPAD_MOCK__ = {
     images,

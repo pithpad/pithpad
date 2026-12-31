@@ -35,6 +35,14 @@
 - **Images.** Paste or drop an image into a note, or add one from the
   toolbar. Images stay on this computer, next to your notes, and the AI
   never reads them.
+- **Quick capture from any app.** Press Ctrl Shift Space anywhere, type a
+  thought, press Enter, and it's a new note. The first line becomes the
+  title and `#tags` become tags. Pithpad keeps running in the system tray
+  when you close its window, so the shortcut always works.
+- **Type by voice (English).** Press the microphone above a note, or
+  Ctrl Shift D, and speak. Words appear as you talk, with punctuation. It
+  needs one 35 MB download; after that your voice is turned into text on
+  your computer and never saved.
 - **Search finds what you meant, not only the words you typed.** Searching for
   "laptop speed" also finds a note about a ThinkPad benchmark.
 - **Related notes.** Under each note, Pithpad lists the notes closest to it in
@@ -153,6 +161,8 @@ starts. You can remove the old app with `sudo apt remove note-ai`.
 | Ctrl Z | Undo, including AI text added to a note |
 | Ctrl + / Ctrl − | Zoom in / out (also Ctrl and the mouse wheel) |
 | Ctrl 0 | Back to 100% zoom |
+| Ctrl Shift D | Start or stop voice typing |
+| Ctrl Shift Space, from any app | Quick capture (change it in **Models & settings**) |
 
 ## Privacy
 
@@ -169,6 +179,7 @@ starts. You can remove the old app with `sudo apt remove note-ai`.
 |---|---|---|---|
 | all-MiniLM-L6-v2 | search (default) | 91 MB | you write in English |
 | multilingual-e5-small | search | 488 MB | you write in other languages, or mix them |
+| TinyASR English | voice typing (optional) | 35 MB | you want to dictate notes |
 | Qwen2.5-0.5B | writing (default) | 498 MB | you want quick results |
 | Qwen2.5-1.5B | writing | 1.1 GB | you want better summaries and can wait a little longer |
 
@@ -196,6 +207,17 @@ models and never touches your notes.
 **Windows or Mac?**
 Yes. Each release has a Windows installer and a Mac app (`.dmg`); see
 [Install](#install).
+
+**The quick capture shortcut does nothing on Linux.**
+On Wayland (the default on most new Linux desktops), apps can't see keys
+pressed in other apps. Add the shortcut in your desktop's keyboard settings
+instead, running `pithpad --capture`. **Models & settings → Quick capture**
+shows the exact command, with a Copy button.
+
+**How do I quit Pithpad completely?**
+Closing the window keeps it in the system tray so quick capture works.
+Choose **Quit Pithpad** from the tray icon, or turn off **Keep Pithpad
+running when its window is closed** in **Models & settings**.
 
 **Found a problem?**
 [Open an issue](https://github.com/pithpad/pithpad/issues).

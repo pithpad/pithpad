@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Quick capture</title>
+  <link rel="stylesheet" href="capture.css">
+</head>
+<body>
+  <main class="cap" id="cap">
+    <header class="cap-head" data-tauri-drag-region>
+      <span class="cap-logo" aria-hidden="true" data-tauri-drag-region>p</span>
+      <span class="cap-name" data-tauri-drag-region>Quick capture</span>
+      <button class="cap-x" type="button" id="close" aria-label="Close (Esc)" title="Close (Esc)">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l8 8M11 3l-8 8"/></svg>
+      </button>
+    </header>
+
+    <section class="cap-write" id="write">
+      <label class="sr" for="text">Your note</label>
+      <textarea id="text" spellcheck="true" placeholder="Capture a thought… add #tags anywhere" autofocus></textarea>
+      <footer class="cap-foot">
+        <span><kbd>Enter</kbd> save</span>
+        <span><kbd>Shift Enter</kbd> new line</span>
+        <span><kbd>Esc</kbd> close</span>
+        <span class="grow"></span>
+        <span id="hint" role="status">Saves as a new note</span>
+        <button class="cap-mic" type="button" id="mic" aria-pressed="false" aria-label="Type by voice (Ctrl Shift D)" title="Type by voice (Ctrl Shift D)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+      </footer>
+    </section>
+
+    <section class="cap-done" id="done" hidden>
+      <svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="14" r="12" stroke="#444444"/><path d="M8.5 14.5l3.8 3.8 7.2-8" stroke="currentColor"/></svg>
+      <div class="done-title" role="status">Saved to Pithpad</div>
+      <div class="done-what" id="what"></div>
+      <div class="done-actions">
+        <button class="pill" type="button" id="open">Open note</button>
+        <button class="pill" type="button" id="again">Capture another</button>
+      </div>
+      <div class="done-note" id="auto">Closes by itself in a moment</div>
+    </section>
+  </main>
+  <script src="mock-backend.js"></script>
+  <script src="dictation.js"></script>
+  <script src="capture.js"></script>
+</body>
+</html>

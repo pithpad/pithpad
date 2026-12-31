@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::ai::{Ai, AiStatus};
+use crate::dictation::Dictation;
 use crate::downloads::{DownloadEvent, Downloads};
 use crate::settings::{Settings, SettingsStore};
 use crate::writer::{WriteTask, Writer, WriterStatus};
@@ -229,6 +230,58 @@ pub fn save_image(app: AppHandle, request: tauri::ipc::Request<'_>) -> CmdResult
     crate::images::save(&data_dir(&app)?, bytes)
 }
 
+/// Saves a quick capture as a new note and returns it. The first line
+/// becomes the title and `#tags` become tags.
+#[tauri::command]
+pub fn capture_save(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ai: State<'_, Arc<Ai>>,
+    text: String,
+) -> CmdResult<Note> {
+    let c = pithpad_core::split_capture(&text);
+    if c.title.is_empty() && c.body.is_empty() {
+        return Err("Nothing to save yet.".into());
+    }
+    let note = with_store(&state, |s| s.create_note(&c.title, &c.body, &c.tags))?;
+    ai.notes_changed();
+    crate::capture::announce(&app, note.id);
+    Ok(note)
+}
+
+#[tauri::command]
+pub fn capture_close(app: AppHandle) {
+    crate::capture::close(&app);
+}
+
+/// Opens a captured note in the main window and hides the capture window.
+#[tauri::command]
+pub fn capture_open_note(app: AppHandle, id: i64) {
+    crate::capture::open_note(&app, id);
+    if let Some(w) = app.get_webview_window(crate::capture::WINDOW) {
+        let _ = w.hide();
+    }
+}
+
+/// What the settings page shows about quick capture.
+#[derive(Serialize)]
+pub struct CaptureInfo {
+    wayland: bool,
+    command: String,
+    tray: bool,
+    mac: bool,
+}
+
+#[tauri::command]
+pub fn capture_info() -> CaptureInfo {
+    CaptureInfo {
+        wayland: crate::capture::is_wayland(),
+        command: crate::capture::command_line(),
+        tray: crate::capture::hide_on_close(),
+        mac: cfg!(target_os = "macos"),
+    }
+}
+
 #[tauri::command]
 pub fn list_tags(state: State<'_, AppState>) -> CmdResult<Vec<TagCount>> {
     with_store(&state, |s| s.list_tags())
@@ -253,6 +306,7 @@ pub struct Overview {
     settings: Settings,
     writing_models: Vec<ModelRow>,
     search_models: Vec<ModelRow>,
+    speech_models: Vec<ModelRow>,
     /// Threads in use now (settings apply at the next start).
     threads: usize,
     cpus: usize,
@@ -325,6 +379,7 @@ pub fn settings_overview(
         settings: settings.get(),
         writing_models: rows(pithpad_ai::WRITING_MODELS, &models),
         search_models: rows(pithpad_ai::SEARCH_MODELS, &models),
+        speech_models: rows(pithpad_ai::SPEECH_MODELS, &models),
         threads: std::env::var("RAYON_NUM_THREADS")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -353,6 +408,9 @@ pub struct SettingsPatch {
     threads: Option<usize>,
     load_on_first_use: Option<bool>,
     free_when_idle: Option<bool>,
+    /// An empty string turns the shortcut off.
+    capture_shortcut: Option<String>,
+    keep_running: Option<bool>,
 }
 
 #[tauri::command]
@@ -366,7 +424,12 @@ pub fn settings_update(
     let models = data_dir(&app)?.join("models");
     let check = |id: &str, search: bool| -> CmdResult<()> {
         let spec = pithpad_ai::model_by_id(id).ok_or_else(|| format!("unknown model {id}"))?;
-        if spec.embed_spec().is_some() != search {
+        let fits = if search {
+            spec.embed_spec().is_some()
+        } else {
+            spec.is_writer()
+        };
+        if !fits {
             return Err(format!("{} can't be used for that", spec.name));
         }
         if search && spec.local_files(&models).is_none() {
@@ -379,6 +442,10 @@ pub fn settings_update(
     }
     if let Some(id) = &patch.search_model {
         check(id, true)?;
+    }
+    // Registered first: a shortcut that can't be used is never saved.
+    if let Some(keys) = &patch.capture_shortcut {
+        crate::capture::set_shortcut(&app, keys.trim())?;
     }
     let before = settings.get();
     let after = settings.update(|s| {
@@ -397,7 +464,16 @@ pub fn settings_update(
         if let Some(v) = patch.free_when_idle {
             s.free_when_idle = v;
         }
+        if let Some(v) = &patch.capture_shortcut {
+            s.capture_shortcut = v.trim().to_string();
+        }
+        if let Some(v) = patch.keep_running {
+            s.keep_running = v;
+        }
     })?;
+    if before.keep_running != after.keep_running {
+        crate::capture::set_tray(&app, after.keep_running);
+    }
     if before.writing_model != after.writing_model
         || before.load_on_first_use != after.load_on_first_use
     {
@@ -407,6 +483,39 @@ pub fn settings_update(
         ai.model_changed();
     }
     Ok(after)
+}
+
+/// Whether voice typing can start, and what to download if not.
+#[derive(Serialize)]
+pub struct DictationStatus {
+    id: &'static str,
+    bytes: u64,
+    downloaded: bool,
+}
+
+#[tauri::command]
+pub fn dictation_status(dictation: State<'_, Arc<Dictation>>) -> DictationStatus {
+    DictationStatus {
+        id: crate::dictation::MODEL.id,
+        bytes: crate::dictation::MODEL.approx_bytes,
+        downloaded: dictation.is_downloaded(),
+    }
+}
+
+/// Turns the microphone on. Words follow on the `dictation` event, marked
+/// with `job`, a name the window picks.
+#[tauri::command]
+pub fn dictation_start(
+    app: AppHandle,
+    dictation: State<'_, Arc<Dictation>>,
+    job: String,
+) -> CmdResult<()> {
+    dictation.start(&app, job)
+}
+
+#[tauri::command]
+pub fn dictation_stop(dictation: State<'_, Arc<Dictation>>, job: String) {
+    dictation.stop(Some(&job));
 }
 
 #[tauri::command]
@@ -435,22 +544,18 @@ pub fn delete_models(
     app: AppHandle,
     writer: State<'_, Arc<Writer>>,
     ai: State<'_, Arc<Ai>>,
+    dictation: State<'_, Arc<Dictation>>,
     downloads: State<'_, Arc<Downloads>>,
 ) -> CmdResult<()> {
-    for m in pithpad_ai::WRITING_MODELS
-        .iter()
-        .chain(pithpad_ai::SEARCH_MODELS)
-    {
+    for m in pithpad_ai::all_models() {
         downloads.cancel(&app, m.id);
     }
     writer.unload();
     ai.unload();
+    dictation.unload();
     let dir = data_dir(&app)?.join("models");
     let mut failed = Vec::new();
-    for m in pithpad_ai::WRITING_MODELS
-        .iter()
-        .chain(pithpad_ai::SEARCH_MODELS)
-    {
+    for m in pithpad_ai::all_models() {
         if let Err(e) = m.delete(&dir) {
             failed.push(format!("{}: {e}", m.name));
         }

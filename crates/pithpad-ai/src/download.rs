@@ -57,6 +57,12 @@ pub enum ModelKind {
     /// its own prompt format. Files: config.json, tokenizer.json,
     /// model.safetensors.
     PleiasRag,
+    /// A TinyASR speech recognizer for one language. Files: the gzipped
+    /// recognizer (.tzf.gz), the gzipped voice detector (.onnx.gz).
+    Speech {
+        /// The language to listen for, as the model names it.
+        lang: &'static str,
+    },
 }
 
 /// What differs between embedding models.
@@ -306,6 +312,32 @@ pub const PLEIAS_RAG_350M: ModelSpec = ModelSpec {
     kind: ModelKind::PleiasRag,
 };
 
+const TINYASR_REPO: &str = "TelegramMessenger/TinyASR";
+const TINYASR_REV: &str = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239";
+
+/// TinyASR's English recognizer, for voice typing. 7.8% word errors on 147
+/// FLEURS test clips (examples/dictate.rs). The file also knows Russian and
+/// Ukrainian; only English is offered.
+pub const SPEECH_EN: ModelSpec = ModelSpec {
+    id: "tinyasr-en@0b8ad96",
+    name: "TinyASR English",
+    about: "English, with punctuation. About 100 MB of memory while in use.",
+    files: &[
+        ModelFile {
+            repo: TINYASR_REPO,
+            revision: TINYASR_REV,
+            name: "models/en-ru-uk.tzf.gz",
+        },
+        ModelFile {
+            repo: TINYASR_REPO,
+            revision: TINYASR_REV,
+            name: "models/silero_vad.onnx.gz",
+        },
+    ],
+    approx_bytes: 35_337_796,
+    kind: ModelKind::Speech { lang: "en" },
+};
+
 /// Writing models offered in settings, smallest first.
 ///
 /// SmolLM2-135M was tried and dropped: its titles were sentence fragments
@@ -313,14 +345,20 @@ pub const PLEIAS_RAG_350M: ModelSpec = ModelSpec {
 pub const WRITING_MODELS: &[ModelSpec] = &[QWEN25_05B, QWEN25_15B];
 /// Search (embedding) models offered in settings.
 pub const SEARCH_MODELS: &[ModelSpec] = &[MINILM, E5_SMALL];
+/// Speech models for voice typing. Optional: nothing downloads one unasked.
+pub const SPEECH_MODELS: &[ModelSpec] = &[SPEECH_EN];
 
-/// Finds a model by id among both lists.
-pub fn model_by_id(id: &str) -> Option<ModelSpec> {
+/// Every model the app offers.
+pub fn all_models() -> impl Iterator<Item = &'static ModelSpec> {
     WRITING_MODELS
         .iter()
         .chain(SEARCH_MODELS)
-        .find(|m| m.id == id)
-        .copied()
+        .chain(SPEECH_MODELS)
+}
+
+/// Finds an offered model by id.
+pub fn model_by_id(id: &str) -> Option<ModelSpec> {
+    all_models().find(|m| m.id == id).copied()
 }
 
 impl ModelSpec {
@@ -338,6 +376,14 @@ impl ModelSpec {
             ModelKind::Embedding(e) => Some(e),
             _ => None,
         }
+    }
+
+    /// Whether this model writes text (summaries, answers).
+    pub fn is_writer(&self) -> bool {
+        !matches!(
+            self.kind,
+            ModelKind::Embedding(_) | ModelKind::Speech { .. }
+        )
     }
 
     /// Bytes this model's files take on disk, finished or partial.
@@ -500,7 +546,7 @@ mod tests {
 
     #[test]
     fn ids_are_unique_and_findable() {
-        let all: Vec<_> = WRITING_MODELS.iter().chain(SEARCH_MODELS).collect();
+        let all: Vec<_> = all_models().collect();
         for (i, a) in all.iter().enumerate() {
             assert!(all[i + 1..].iter().all(|b| b.id != a.id));
             assert_eq!(model_by_id(a.id), Some(**a));

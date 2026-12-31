@@ -16,6 +16,7 @@ const el = {
   tagList: $("tag-list"), vaultMeta: $("vault-meta"),
   listTitle: $("list-title"), listMeta: $("list-meta"), noteList: $("note-list"), listEmpty: $("list-empty"),
   editor: $("editor"), title: $("title"), tags: $("tags"), body: window.noteEditor,
+  mic: $("mic"), voice: $("voice"), voiceState: $("voice-state"), voiceOpen: $("voice-open"), voiceStop: $("voice-stop"),
   saveState: $("save-state"), pin: $("pin"), del: $("delete"),
   wordCount: $("word-count"), edited: $("edited"), toast: $("toast"),
   modes: $("modes"), related: $("related"), relatedEmpty: $("related-empty"),
@@ -594,6 +595,7 @@ function onModelDownload(ev) {
   if (ev.state === "done" || ev.state === "cancelled") delete state.downloads[ev.id];
   else state.downloads[ev.id] = ev;
   if (ev.state === "error") toast(ev.message);
+  if (ev.state === "done" && ev.id === speechModel) toast("Voice typing is ready. Press the microphone and speak.");
   showWriterStatus(state.writer);
   window.onModelDownloadForPages?.(ev);
 }
@@ -884,8 +886,67 @@ function save() {
   return state.saving;
 }
 
-function flushSave() {
+async function flushSave() {
+  // The last spoken words belong to this note: wait for them first.
+  await voice.stop();
   return state.dirty ? save() : state.saving;
+}
+
+// ---------- voice typing ----------
+
+const VOICE_LABEL = { starting: "Starting…", listening: "Listening", finishing: "Finishing…" };
+let speechModel = null; // id of the voice typing model, once known
+
+const voice = createDictation({
+  invoke, listen,
+  onText: (text) => el.body.insertSpoken(text),
+  onState: ({ phase, open, muted }) => {
+    const on = phase !== "off";
+    el.voice.hidden = !on;
+    el.mic.setAttribute("aria-pressed", String(on));
+    const quiet = muted && phase === "listening";
+    const label = quiet ? "No sound is coming from the microphone. Is it muted?" : VOICE_LABEL[phase] ?? "";
+    if (el.voiceState.textContent !== label) el.voiceState.textContent = label;
+    el.voiceState.classList.toggle("long", quiet);
+    el.voiceOpen.hidden = quiet;
+    const words = document.createElement("span");
+    words.textContent = open;
+    el.voiceOpen.replaceChildren(words);
+    el.voiceStop.disabled = phase === "finishing";
+  },
+  onError: (msg) => toast(msg),
+});
+
+async function toggleVoice() {
+  if (voice.active) { voice.stop(); return; }
+  if (!state.current || el.editor.hidden || el.editor.classList.contains("readonly")) return;
+  const model = await call("dictation_status");
+  speechModel = model.id;
+  if (model.downloaded) { voice.start(); return; }
+  const dl = state.downloads[model.id];
+  if (dl && dl.state !== "error") {
+    toast(dl.total ? `Voice typing is downloading: ${Math.round((dl.done / dl.total) * 100)}%` : "Voice typing is waiting to download");
+    return;
+  }
+  toast(`Voice typing needs a one-time ${mb(model.bytes)} MB download`, {
+    label: "Download",
+    run: () => invoke("model_download", { id: model.id }).catch((err) => toast(`Couldn't download: ${err}`)),
+  });
+}
+el.mic.addEventListener("mousedown", (e) => e.preventDefault()); // keep the cursor in the text
+el.mic.addEventListener("click", toggleVoice);
+el.voiceStop.addEventListener("mousedown", (e) => e.preventDefault());
+el.voiceStop.addEventListener("click", () => voice.stop());
+
+// A note saved from the quick capture window, opened from there.
+async function openCaptured(id) {
+  await flushSave();
+  window.showView?.("notes");
+  if (state.trash) leaveTrash();
+  state.tag = null;
+  if (state.query) { state.query = ""; el.search.value = ""; }
+  await Promise.all([refreshTags(), refreshList()]);
+  await openNote(id);
 }
 
 async function newNote() {
@@ -1022,7 +1083,8 @@ document.addEventListener("keydown", (e) => {
   }
   if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); el.search.focus(); el.search.select(); }
   if (mod && e.key.toLowerCase() === "n") { e.preventDefault(); newNote(); }
-  if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); flushSave(); }
+  if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); if (state.dirty) save(); }
+  if (mod && e.shiftKey && e.key.toLowerCase() === "d") { e.preventDefault(); toggleVoice(); }
 });
 
 window.addEventListener("beforeunload", () => { if (state.dirty) save(); });
@@ -1037,6 +1099,8 @@ setInterval(updateFooter, 60000);
       listen("writer-status", (e) => showWriterStatus(e.payload)),
       listen("writer-output", (e) => onWriterOutput(e.payload)),
       listen("model-download", (e) => onModelDownload(e.payload)),
+      listen("note-captured", () => Promise.all([refreshList(), refreshTags()])),
+      listen("open-note", (e) => openCaptured(e.payload)),
     ]);
   } catch { /* status is polled below */ }
   pollAiStatus();

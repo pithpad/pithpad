@@ -177,7 +177,7 @@ textarea {
 .md-toolbar select:hover:not(:disabled) { background-color: var(--raised); }
 .md-toolbar select option { background: var(--surface); }
 .md-sep { width: 1px; height: 18px; background: var(--raised); margin: 0 3px; }
-.md-toolbar .tb:not(.wide) { width: 30px; }
+.md-toolbar .tb:not(.wide) { width: 28px; }
 .md-toolbar .md-sep { margin: 0 2px; }
 .tb {
   display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
@@ -189,6 +189,18 @@ textarea {
 .tb:disabled, .md-toolbar select:disabled { opacity: 0.35; cursor: default; }
 .tb:focus-visible, .md-toolbar select:focus-visible { outline: 2px solid var(--hl); outline-offset: 1px; }
 .tb b, .tb i, .tb s { font-family: var(--font); }
+
+/* Voice typing: what is being heard, before it joins the note. */
+.tb.mic[aria-pressed="true"] { color: var(--negative); }
+.voice { display: flex; align-items: center; gap: 10px; max-width: 760px; min-height: 44px; margin-top: 8px; padding: 6px 6px 6px 14px; background: var(--surface); border-radius: 12px; }
+.voice[hidden] { display: none; }
+.voice-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--negative); }
+.voice-state { flex: none; font-size: 13px; font-weight: 500; }
+.voice-state.long { flex: 1; }
+/* One line, cut off at the start: the newest words stay in view. */
+.voice-open { flex: 1; min-width: 0; overflow: hidden; display: flex; justify-content: flex-end; white-space: nowrap; color: var(--muted); }
+.voice-open > span { flex: none; min-width: 100%; }
+.voice .btn { flex: none; margin-left: auto; }
 
 .md-editor { flex: 1; min-height: 0; overflow-y: auto; max-width: 760px; margin-top: 16px; }
 .md-editor[hidden] { display: none; }
@@ -399,6 +411,12 @@ textarea {
 .toggle { display: flex; gap: 14px; align-items: flex-start; padding-top: 16px; border-top: 1px solid var(--rule); cursor: pointer; }
 .toggle-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .toggle input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--text); }
+.shortcut-key { min-width: 150px; }
+.shortcut-key.recording { border-color: var(--hl); }
+.desktop-key { display: flex; flex-direction: column; gap: 6px; padding-top: 16px; border-top: 1px solid var(--rule); }
+.desktop-key[hidden] { display: none; }
+.cmd-row { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+.cmd-row code { flex: 1; min-width: 0; height: 32px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; background: var(--ground); border: 1px solid var(--rule); font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-x: auto; white-space: nowrap; }
 .storage { gap: 0; padding: 8px 22px; }
 .store-row { display: flex; gap: 14px; align-items: center; padding: 14px 0; }
 .store-row + .store-row { border-top: 1px solid var(--rule); }

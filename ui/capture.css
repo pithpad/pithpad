@@ -1,0 +1,46 @@
+/* The quick capture window: the same true-black flat look as the app. */
+:root {
+  --ground: #0e0d0c; --surface: #181716; --raised: #2e2c29; --rule: #262422;
+  --control: #444444; --text: #f4f2ee; --muted: #b4b2ae; --faint: #96938e;
+  --hl: #f5d547; --negative: #e5566f;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--surface); color: var(--text); font: 14px/20px var(--font); overflow: hidden; }
+button, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--hl); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+kbd { font: inherit; color: var(--muted); }
+
+.cap { height: 100%; display: flex; flex-direction: column; border: 1px solid var(--raised); }
+.cap-head { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 16px; border-bottom: 1px solid var(--rule); user-select: none; cursor: default; }
+.cap-logo { width: 22px; height: 22px; border-radius: 6px; background: var(--ground); display: grid; place-items: center; font-weight: 600; font-size: 15px; line-height: 1; color: var(--hl); }
+.cap-name { flex: 1; font-size: 13px; font-weight: 500; color: var(--muted); }
+.cap-x { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--faint); display: grid; place-items: center; cursor: pointer; }
+.cap-x:hover { background: var(--raised); color: var(--text); }
+
+.cap-write { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cap-write textarea { flex: 1; min-height: 0; resize: none; border: 0; outline: none; background: transparent; padding: 14px 18px; font-size: 16px; line-height: 24px; }
+.cap-write textarea::placeholder { color: var(--faint); }
+.cap-foot { height: 40px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 16px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--faint); white-space: nowrap; }
+.cap-foot .grow { flex: 1; }
+.cap-foot #hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cap-mic { flex: none; width: 32px; height: 32px; margin: 0 -8px 0 -6px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.cap-mic:hover { background: var(--raised); color: var(--text); }
+.cap-mic[aria-pressed="true"] { background: var(--raised); color: var(--negative); }
+/* While listening the hints make room for the words being heard. */
+.cap-foot.voice > span:not(#hint) { display: none; }
+.cap-foot.voice #hint { flex: 1; color: var(--muted); }
+.cap-foot .error { color: var(--negative); }
+
+.cap-done { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 0 24px; text-align: center; }
+.cap-done[hidden], .cap-write[hidden] { display: none; }
+.cap-done svg { color: var(--text); }
+.done-title { font-size: 16px; font-weight: 500; }
+.done-what { font-size: 13px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.done-actions { display: flex; gap: 8px; margin-top: 6px; }
+.pill { height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--control); background: transparent; font-size: 13px; cursor: pointer; }
+.pill:hover { background: var(--raised); }
+.done-note { font-size: 12px; color: var(--faint); }

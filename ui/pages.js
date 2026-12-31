@@ -14,12 +14,15 @@ const pg = {
   askNeed: $("ask-need"), sources: $("sources"), sourcesCount: $("sources-count"),
   sourceList: $("source-list"), also: $("also"), alsoList: $("also-list"),
   // Settings
-  writingModels: $("writing-models"), searchModels: $("search-models"),
+  writingModels: $("writing-models"), searchModels: $("search-models"), speechModels: $("speech-models"),
   mem: $("mem"), memNeed: $("mem-need"), memFree: $("mem-free"), memBar: $("mem-bar"),
   threads: $("threads"), threadsValue: $("threads-value"), threadsMax: $("threads-max"), threadsNote: $("threads-note"),
   lazyLoad: $("lazy-load"), freeIdle: $("free-idle"),
   modelsPath: $("models-path"), modelsSize: $("models-size"), notesPath: $("notes-path"), notesSize: $("notes-size"),
   zoomIn: $("zoom-in"), zoomOut: $("zoom-out"), zoomReset: $("zoom-reset"), zoomValue: $("zoom-value"),
+  shortcut: $("shortcut"), shortcutOff: $("shortcut-off"), shortcutNote: $("shortcut-note"),
+  desktopKey: $("desktop-key"), captureCommand: $("capture-command"), copyCommand: $("copy-command"),
+  keepRunning: $("keep-running"), trayNote: $("tray-note"),
   openModels: $("open-models"), reindex: $("reindex"), deleteModels: $("delete-models"),
 };
 
@@ -448,6 +451,7 @@ let overview = null;
 let deleteArmed = false;
 
 async function refreshSettings() {
+  captureInfo = await invoke("capture_info").catch(() => captureInfo);
   try { overview = await invoke("settings_overview"); } catch (err) { toast(`Couldn't read settings: ${err}`); return; }
   for (const ev of overview.downloads) state.downloads[ev.id] = ev;
   renderSettings();
@@ -458,6 +462,8 @@ function renderSettings() {
   const o = overview, s = o.settings;
   renderChoices(pg.writingModels, o.writing_models, s.writing_model, "writing");
   renderChoices(pg.searchModels, o.search_models, s.search_model, "search");
+  // One model so far, so it is simply the one in use.
+  renderChoices(pg.speechModels, o.speech_models, o.speech_models[0]?.id, "speech");
 
   const chosen = o.writing_models.find((m) => m.id === s.writing_model);
   pg.mem.hidden = !(o.memory_available && chosen);
@@ -478,6 +484,7 @@ function renderSettings() {
   if (s.last_speed) notes.push(`Last measured: ${Math.round(s.last_speed.tokens_per_second)} tokens per second with ${s.last_speed.threads} threads (${s.last_speed.model})`);
   pg.threadsNote.textContent = notes.join(" · ");
 
+  renderCapture(s);
   pg.lazyLoad.checked = s.load_on_first_use;
   pg.freeIdle.checked = s.free_when_idle;
 
@@ -614,6 +621,92 @@ pg.deleteModels.addEventListener("click", async () => {
   pg.deleteModels.classList.remove("confirm");
   try { await invoke("delete_models"); toast("Models deleted. Your notes are untouched."); } catch (err) { toast(`${err}`); }
   refreshSettings();
+});
+
+// ---------- Quick capture ----------
+
+let captureInfo = null;
+let recording = false;
+
+// "CommandOrControl+Shift+Space" as the keyboard shows it.
+function keysText(accel) {
+  const mac = captureInfo?.mac;
+  return accel.split("+").map((k) => {
+    if (k === "CommandOrControl") return mac ? "⌘" : "Ctrl";
+    if (k === "Control") return mac ? "⌃" : "Ctrl";
+    if (k === "Super") return mac ? "⌘" : "Super";
+    if (k === "Alt") return mac ? "⌥" : "Alt";
+    if (k === "Shift") return mac ? "⇧" : "Shift";
+    return k.replace(/^Key/, "").replace(/^Digit/, "");
+  }).join(mac ? "" : " ");
+}
+
+// A keydown as Tauri spells a shortcut, or null when it needs more keys.
+function accelFrom(e) {
+  if (["Control", "Shift", "Alt", "Meta", "OS"].includes(e.key)) return null;
+  const mac = captureInfo?.mac;
+  const mods = [];
+  if (mac ? e.metaKey : e.ctrlKey) mods.push("CommandOrControl");
+  if (mac ? e.ctrlKey : e.metaKey) mods.push(mac ? "Control" : "Super");
+  if (e.altKey) mods.push("Alt");
+  if (e.shiftKey) mods.push("Shift");
+  // A plain key would fire while typing anywhere: ask for a modifier,
+  // except for F-keys.
+  const fkey = /^F\d+$/.test(e.code);
+  if (!fkey && !mods.some((m) => m !== "Shift")) return null;
+  return [...mods, e.code].join("+");
+}
+
+function renderCapture(s) {
+  if (!recording) {
+    pg.shortcut.textContent = s.capture_shortcut ? keysText(s.capture_shortcut) : "Set a shortcut";
+    pg.shortcut.title = "Click, then press the keys you want";
+  }
+  pg.shortcutOff.hidden = !s.capture_shortcut;
+  const info = captureInfo ?? {};
+  pg.desktopKey.hidden = !info.wayland;
+  pg.captureCommand.textContent = info.command ?? "pithpad --capture";
+  pg.shortcutNote.textContent = info.wayland
+    ? "On Wayland this works only while Pithpad is in front. Use the command below for other apps."
+    : "Works from any app while Pithpad is running.";
+  pg.keepRunning.checked = s.keep_running;
+  pg.trayNote.textContent = s.keep_running && !info.tray
+    ? "Your desktop shows no tray icon, so closing the window quits Pithpad."
+    : "So the shortcut always works. Open or quit Pithpad from its icon in the system tray.";
+}
+
+function stopRecording() {
+  recording = false;
+  pg.shortcut.classList.remove("recording");
+  renderSettings();
+}
+
+pg.shortcut.addEventListener("click", () => {
+  recording = true;
+  pg.shortcut.classList.add("recording");
+  pg.shortcut.textContent = "Press the keys…";
+});
+pg.shortcut.addEventListener("blur", () => { if (recording) stopRecording(); });
+pg.shortcut.addEventListener("keydown", async (e) => {
+  if (!recording) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.key === "Escape") { stopRecording(); return; }
+  const accel = accelFrom(e);
+  if (!accel) { pg.shortcut.textContent = "Add Ctrl, Alt or ⌘…"; return; }
+  recording = false;
+  pg.shortcut.classList.remove("recording");
+  await update({ capture_shortcut: accel });
+});
+pg.shortcutOff.addEventListener("click", () => update({ capture_shortcut: "" }));
+pg.keepRunning.addEventListener("change", () => update({ keep_running: pg.keepRunning.checked }));
+pg.copyCommand.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(pg.captureCommand.textContent);
+    toast("Command copied");
+  } catch {
+    toast("Couldn't copy: select the command and copy it");
+  }
 });
 
 // Live updates while the page is open.

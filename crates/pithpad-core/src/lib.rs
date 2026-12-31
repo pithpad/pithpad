@@ -6,6 +6,7 @@
 //! This crate stores and ranks vectors but never computes them: the app
 //! passes in vectors from `pithpad-ai`, which keeps these tests fast.
 
+mod capture;
 mod error;
 mod history;
 mod images;
@@ -16,6 +17,7 @@ mod query;
 mod store;
 mod tags;
 
+pub use capture::{split_capture, Capture};
 pub use error::{Error, Result};
 pub use history::{TRASH_DAYS, VERSION_GAP_MS, VERSION_LIMIT};
 pub use images::{image_names, is_image_name, strip_images, IMAGE_DIR, IMAGE_EXTENSIONS};

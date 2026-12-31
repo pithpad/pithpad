@@ -37,7 +37,7 @@ ui/                   plain HTML/CSS/JS front end, no build step
 Linux needs WebKitGTK and friends once (Ubuntu/Debian):
 
 ```sh
-sudo apt install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+sudo apt install -y libasound2-dev libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
   libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev \
   libxdo-dev libssl-dev build-essential
 ```
@@ -119,6 +119,62 @@ Markdown into an editable document and back.
   selection's images back after the new text. Text without images comes
   out unchanged, so those notes keep their embeddings. Word search still
   finds an image's alt text, and previews leave images out.
+
+## Quick capture
+
+A second window, `capture` (`ui/capture.html`), opens over other apps. It
+is made the first time it's needed, then hidden rather than closed, so the
+next open is instant. `src-tauri/src/capture.rs` holds the window, tray and
+shortcut code.
+
+- **Three ways in:** the global shortcut (`tauri-plugin-global-shortcut`,
+  default `CommandOrControl+Shift+Space`, saved as `capture_shortcut`), the
+  tray menu, and `pithpad --capture`. `tauri-plugin-single-instance` hands a
+  second launch's arguments to the running app, which opens the window.
+- **Wayland** gives apps no global keys, so the settings page shows the
+  `--capture` command to bind in the desktop's own keyboard settings.
+- **Saving:** `capture_save` runs `pithpad_core::split_capture`: the first
+  line (up to 120 characters) is the title, `#tag` words anywhere become
+  tags and leave the text, code spans and fences are left alone. The main
+  window gets a `note-captured` event and refreshes its list; **Open note**
+  sends `open-note`.
+- **Drafts:** Esc hides the window and keeps the text (in `localStorage`).
+- **Tray:** with `keep_running` on (the default), closing the main window
+  hides it. The main window starts hidden and setup shows it, so a cold
+  `--capture` start shows only the capture window. Without a tray, closing
+  the capture window then quits. On Linux the tray needs
+  `libayatana-appindicator3-1`, a dependency of the `.deb`; if it is
+  missing, Pithpad runs without a tray and closing quits as before.
+
+## Voice typing
+
+`src-tauri/src/dictation.rs`, `crates/pithpad-ai/src/speech.rs`,
+`ui/dictation.js`. English only for now.
+
+- **Model:** [TinyASR](https://github.com/dkaraush/tinyasr), a Rust speech
+  recognizer with its own CPU code (not candle). Its source is copied into
+  `vendor/tinyasr`; `PITHPAD.md` there says which commit and why. The model
+  is an optional 35 MB download, loaded on first use and dropped when idle.
+- **Microphone:** opened in Rust with `cpal`, because WebKitGTK has no
+  dependable microphone access. Building on Linux needs `libasound2-dev`.
+  macOS asks for permission with the text in `Info.plist`; the signed app
+  needs `Entitlements.plist`.
+- **Flow:** `dictation_start` opens the microphone, then loads the model, so
+  nothing said meanwhile is lost. Sound is mixed to mono, resampled to
+  16 kHz and recognized on its own thread. `dictation` events carry finished
+  words, which are inserted at the cursor, and the sentence still being
+  spoken, which is only shown. It never touches the note until finished.
+- **Stopping:** switching notes, saving a capture or leaving the page waits
+  for the last words first, so they land in the right note. Closing a window
+  turns the microphone off, as do two minutes without a word.
+- **No AI correction:** Qwen2.5-0.5B was tried on the transcripts and made
+  them worse (word errors 5.7% to 19.2% on 21 clips): it rewrites sentences
+  that were right and leaves misheard names alone.
+- **Measured:** 7.8% word errors on 147 FLEURS English clips fed as live
+  audio; 14.4% with loud white noise. To repeat on your own recordings:
+  `cargo run --release -p pithpad-ai --example dictate -- <rate> <files>`.
+  To try the real microphone:
+  `PITHPAD_LISTEN=10 cargo test -p pithpad microphone -- --ignored --nocapture`.
 
 ## Search by meaning
 

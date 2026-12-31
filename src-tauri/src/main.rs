@@ -2,7 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ai;
+mod capture;
 mod commands;
+mod dictation;
 mod downloads;
 mod idle;
 mod images;
@@ -48,7 +50,37 @@ fn main() {
     // count applies at the next start.
     let saved = settings::data_dir().map(|d| settings::read(&d.join("settings.json")));
     pithpad_ai::configure_threads(saved.and_then(|s| s.threads));
+    let start_with_capture = capture::wants_capture(std::env::args());
     tauri::Builder::default()
+        // First: a second launch hands its arguments to this one and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if capture::wants_capture(&args) {
+                capture::open(app);
+            } else {
+                capture::show_main(app);
+            }
+        }))
+        .plugin(capture::shortcut_plugin())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // Never leave the microphone on behind a hidden window.
+                if let Some(d) = window.try_state::<std::sync::Arc<dictation::Dictation>>() {
+                    d.stop(None);
+                }
+                match window.label() {
+                    // The capture window is kept, hidden, for next time.
+                    capture::WINDOW => {
+                        api.prevent_close();
+                        capture::close(window.app_handle());
+                    }
+                    "main" if capture::hide_on_close() => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    _ => {}
+                }
+            }
+        })
         .register_uri_scheme_protocol(images::SCHEME, |ctx, request| {
             match ctx.app_handle().path().app_data_dir() {
                 Ok(dir) => images::serve(&dir, &request),
@@ -58,7 +90,7 @@ fn main() {
                     .unwrap(),
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let mut store = Store::open(dir.join("notes.db"))?;
@@ -82,11 +114,27 @@ fn main() {
                     let _ = window.set_zoom(zoom);
                 }
             }
+            let saved = settings.get();
             app.manage(settings);
+            capture::set_tray(app.handle(), saved.keep_running);
+            if let Err(e) = capture::set_shortcut(app.handle(), &saved.capture_shortcut) {
+                eprintln!("pithpad: quick capture shortcut: {e}");
+            }
+            // The main window starts hidden (tauri.conf.json) so that
+            // `pithpad --capture` shows only the capture window.
+            if start_with_capture {
+                capture::open(app.handle());
+            } else {
+                capture::show_main(app.handle());
+            }
             // After the store and settings are managed: the workers read them.
             let models = dir.join("models");
             app.manage(ai::Ai::start(app.handle().clone(), models.clone()));
             app.manage(writer::Writer::start(app.handle().clone(), models.clone()));
+            app.manage(dictation::Dictation::new(
+                app.handle().clone(),
+                models.clone(),
+            ));
             app.manage(downloads::Downloads::start(app.handle().clone(), models));
             Ok(())
         })
@@ -106,6 +154,10 @@ fn main() {
             commands::restore_version,
             commands::search_notes,
             commands::list_tags,
+            commands::capture_save,
+            commands::capture_close,
+            commands::capture_open_note,
+            commands::capture_info,
             commands::save_image,
             commands::related_notes,
             commands::ai_status,
@@ -114,6 +166,9 @@ fn main() {
             commands::ask_notes,
             commands::settings_overview,
             commands::settings_update,
+            commands::dictation_status,
+            commands::dictation_start,
+            commands::dictation_stop,
             commands::model_download,
             commands::model_cancel,
             commands::reindex_notes,

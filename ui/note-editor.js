@@ -58,6 +58,10 @@
   const editor = md.editor;
   md.onImageError = (err) => window.noteEditor.onImageError?.(String(err));
   const chain = () => editor.chain().focus();
+  // Whether the cursor has been put in this note's text since it opened.
+  // Until then, spoken words go at the end.
+  let placed = false;
+  for (const type of ["focusin", "pointerdown", "keydown"]) ui.host.addEventListener(type, () => { placed = true; }, true);
 
   // ---------- commands ----------
 
@@ -391,6 +395,7 @@
       ui.tableTools.hidden = true;
       original = text ?? "";
       edited = false;
+      placed = false;
       md.setMarkdown(original);
       ui.source.value = original;
     },
@@ -406,6 +411,24 @@
       } else {
         md.prepend(`${text}\n\n`);
       }
+    },
+    /** Adds spoken words at the cursor as plain text, spaced from the words
+     *  around them. The cursor ends up after them; focus stays where it is. */
+    insertSpoken(text) {
+      const gap = (before, after) =>
+        (before && !/[\s(\[“"'‘]/.test(before) ? " " : "") + text + (after && /[\p{L}\p{N}]/u.test(after) ? " " : "");
+      if (sourceMode) {
+        const { value, selectionEnd: at } = ui.source;
+        ui.source.setRangeText(gap(value[at - 1], value[at]), at, at, "end");
+        changed();
+        return;
+      }
+      if (!placed) { editor.commands.setTextSelection(editor.state.doc.content.size); placed = true; }
+      const { $to, to } = editor.state.selection;
+      const near = (from, end) => $to.parent.isTextblock ? $to.parent.textBetween(from, end, "\n", "\n") : "";
+      const before = near(Math.max(0, $to.parentOffset - 1), $to.parentOffset);
+      const after = near($to.parentOffset, Math.min($to.parent.content.size, $to.parentOffset + 1));
+      editor.commands.insertContentAt(to, { type: "text", text: gap(before, after) });
     },
     addEventListener(type, f) { if (type === "input") listeners.push(f); },
     /** Set by app.js: called with ("grammar" | "list", selection). */

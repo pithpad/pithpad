@@ -13,6 +13,9 @@ pithpad-core.workspace = true
 pithpad-ai.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 dirs = "7"
 sha2 = "0.11"
+cpal = "0.18"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"

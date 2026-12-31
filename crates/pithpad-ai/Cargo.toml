@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+tinyasr.workspace = true
+flate2 = "1"
 candle-core = "0.11"
 candle-nn = "0.11"
 candle-transformers = "0.11"

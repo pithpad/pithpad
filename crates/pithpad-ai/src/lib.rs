@@ -1,11 +1,13 @@
 //! Pithpad's on-device models. Everything runs in-process on the CPU with
 //! candle: no Python, no Ollama, no model server.
 //!
-//! Two models:
+//! Three models:
 //! - a sentence embedder (all-MiniLM-L6-v2) that turns text into 384
 //!   numbers, so notes can be compared by meaning;
 //! - a small chat model (Qwen2.5-0.5B or 1.5B Instruct, 4-bit) that writes
-//!   summaries, titles, tags and answers to questions.
+//!   summaries, titles, tags and answers to questions;
+//! - optionally, a speech recognizer (TinyASR, its own Rust code in
+//!   `vendor/tinyasr`, not candle) for voice typing.
 
 pub mod ask;
 mod chunking;
@@ -14,15 +16,18 @@ mod embedder;
 mod error;
 mod generator;
 mod qwen2;
+mod speech;
 pub mod tasks;
 
 pub use download::{
-    model_by_id, EmbedSpec, ModelFile, ModelKind, ModelSpec, E5_SMALL, LFM2_350M, MINILM,
-    PLEIAS_RAG_350M, QWEN25_05B, QWEN25_15B, QWEN3_06B, SEARCH_MODELS, WRITING_MODELS,
+    all_models, model_by_id, EmbedSpec, ModelFile, ModelKind, ModelSpec, E5_SMALL, LFM2_350M,
+    MINILM, PLEIAS_RAG_350M, QWEN25_05B, QWEN25_15B, QWEN3_06B, SEARCH_MODELS, SPEECH_EN,
+    SPEECH_MODELS, WRITING_MODELS,
 };
 pub use embedder::{Chunk, Embedder};
 pub use error::{Error, Result};
 pub use generator::{GenOptions, Generated, Generator};
+pub use speech::{Dictation, Heard, Recognizer, Resampler, SAMPLE_RATE};
 
 /// Sets how many threads candle uses and returns the number. Order of
 /// precedence: `RAYON_NUM_THREADS` if set, then `preferred`, then half the

@@ -122,7 +122,14 @@
         <button class="tb" type="button" data-cmd="dateTime" aria-label="Insert the date and time"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M12 13.2v2.6l1.8 1.1"/></svg></button>
         <button class="tb" type="button" data-cmd="horizontalRule" aria-label="Divider"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16"/></svg></button>
         <span class="md-sep" aria-hidden="true"></span>
+        <button class="tb mic" type="button" id="mic" aria-pressed="false" aria-label="Type by voice (Ctrl Shift D)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
         <button class="tb" type="button" id="md-source-toggle" aria-pressed="false" aria-label="Show the Markdown text (Ctrl /)"><svg width="20" height="18" viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="15" rx="2.5"/><path d="M5.5 12.5v-7l3 3.5 3-3.5v7M18 5.5v7M15.5 10l2.5 2.5 2.5-2.5"/></svg></button>
+      </div>
+      <div class="voice" id="voice" hidden>
+        <span class="voice-dot" aria-hidden="true"></span>
+        <span class="voice-state" id="voice-state" role="status"></span>
+        <span class="voice-open" id="voice-open"></span>
+        <button class="btn small" type="button" id="voice-stop">Stop</button>
       </div>
       <div class="md-editor" id="md-editor"></div>
       <label class="sr" for="md-source">Note as Markdown</label>
@@ -280,6 +287,13 @@
         </section>
         <section class="set">
           <div class="set-about">
+            <h2>Voice typing</h2>
+            <p>Press the microphone above a note, or Ctrl Shift D, and speak. Your voice is turned into text on this computer and never saved. Optional.</p>
+          </div>
+          <div class="choices" role="radiogroup" aria-label="Voice typing model" id="speech-models"></div>
+        </section>
+        <section class="set">
+          <div class="set-about">
             <h2>Display</h2>
             <p>Make everything bigger or smaller. Ctrl + and Ctrl − work anywhere, Ctrl 0 goes back to 100%.</p>
           </div>
@@ -293,6 +307,33 @@
                 <button class="btn small" type="button" id="zoom-reset">Reset</button>
               </span>
             </div>
+          </div>
+        </section>
+        <section class="set">
+          <div class="set-about">
+            <h2>Quick capture</h2>
+            <p>A shortcut opens a small window over any app. Type a thought, press Enter, and it's a new note. The first line is the title; #tags work anywhere.</p>
+          </div>
+          <div class="card">
+            <div class="zoom-row">
+              <span class="toggle-text"><span class="strong" id="shortcut-label">Shortcut</span><span class="muted" id="shortcut-note">Works from any app while Pithpad is running.</span></span>
+              <span class="zoom-ctl">
+                <button class="btn small shortcut-key" type="button" id="shortcut" aria-describedby="shortcut-label"></button>
+                <button class="btn small" type="button" id="shortcut-off">Turn off</button>
+              </span>
+            </div>
+            <div class="desktop-key" id="desktop-key" hidden>
+              <span class="strong">On Wayland, set the shortcut in your desktop's settings</span>
+              <span class="muted">Wayland doesn't let apps listen for keys in other windows. In your desktop's keyboard settings, add a custom shortcut (Ctrl Shift Space works well) that runs this command:</span>
+              <span class="cmd-row">
+                <code id="capture-command"></code>
+                <button class="btn small" type="button" id="copy-command">Copy</button>
+              </span>
+            </div>
+            <label class="toggle">
+              <span class="toggle-text"><span class="strong">Keep Pithpad running when its window is closed</span><span class="muted" id="tray-note">So the shortcut always works. Open or quit Pithpad from its icon in the system tray.</span></span>
+              <input type="checkbox" role="switch" id="keep-running">
+            </label>
           </div>
         </section>
         <section class="set">
@@ -348,6 +389,7 @@
   <script src="vendor/editor.js"></script>
   <script src="note-editor.js"></script>
   <script src="mock-backend.js"></script>
+  <script src="dictation.js"></script>
   <script src="app.js"></script>
   <script src="pages.js"></script>
 </body>

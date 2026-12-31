@@ -15,7 +15,8 @@
         "height": 820,
         "minWidth": 720,
         "minHeight": 520,
-        "backgroundColor": "#0e0d0c"
+        "backgroundColor": "#0e0d0c",
+        "visible": false
       }
     ],
     "security": {
@@ -30,10 +31,14 @@
     "shortDescription": "Private notes with on-device AI",
     "macOS": {
       "signingIdentity": "-",
+      "entitlements": "Entitlements.plist",
       "minimumSystemVersion": "11.0"
     },
     "windows": {
       "nsis": { "installMode": "currentUser" }
+    },
+    "linux": {
+      "deb": { "depends": ["libayatana-appindicator3-1", "libasound2"] }
     }
   }
 }

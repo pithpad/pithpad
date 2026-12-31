@@ -29,7 +29,16 @@ pub struct Settings {
     pub last_speed: Option<Speed>,
     /// How much the whole window is zoomed: 1.0 is 100%.
     pub zoom: f64,
+    /// The global shortcut that opens quick capture, as Tauri spells it
+    /// ("CommandOrControl+Shift+Space"); empty turns it off.
+    pub capture_shortcut: String,
+    /// Keep running in the tray when the main window is closed, so the
+    /// shortcut keeps working.
+    pub keep_running: bool,
 }
+
+/// The quick capture shortcut a new install starts with.
+pub const DEFAULT_CAPTURE_SHORTCUT: &str = "CommandOrControl+Shift+Space";
 
 /// The zoom range, as browsers allow it.
 pub const ZOOM_MIN: f64 = 0.5;
@@ -61,6 +70,8 @@ impl Default for Settings {
             free_when_idle: true,
             last_speed: None,
             zoom: 1.0,
+            capture_shortcut: DEFAULT_CAPTURE_SHORTCUT.into(),
+            keep_running: true,
         }
     }
 }
@@ -68,7 +79,7 @@ impl Default for Settings {
 impl Settings {
     pub fn writing_spec(&self) -> ModelSpec {
         model_by_id(&self.writing_model)
-            .filter(|m| m.embed_spec().is_none())
+            .filter(ModelSpec::is_writer)
             .unwrap_or(QWEN25_05B)
     }
 

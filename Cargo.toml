@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/pithpad-core", "crates/pithpad-ai", "src-tauri"]
+# Third-party source, kept as it came (see vendor/tinyasr/PITHPAD.md).
+exclude = ["vendor/tinyasr"]
 
 [workspace.package]
 edition = "2021"
@@ -10,6 +12,7 @@ license = "MIT"
 [workspace.dependencies]
 pithpad-core = { path = "crates/pithpad-core" }
 pithpad-ai = { path = "crates/pithpad-ai" }
+tinyasr = { path = "vendor/tinyasr" }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
